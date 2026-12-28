@@ -1,11 +1,13 @@
+const beatsIn=i=>song.meter?.[i]??4
 const secondsAt=(min,sec)=>Number(min)*60+Number(sec.replace(':','.'))
 const formatTag=t=>{const cs=Math.round(Math.max(t,0)*100);return '['+time(Math.floor(cs/100))+'.'+String(cs%100).padStart(2,'0')+']'}
 const tokenize=str=>str.match(/[A-Za-z0-9]+(?:['’\-][A-Za-z0-9]+)*\s*|[^\s]\s*/gu)||[]
 const endOf=i=>song.bars[i+1]?.[0]??song.duration
 const barAt=t=>idx(song.bars,t+.001)
 const barLabel=t=>{
+ if(song.id==='jude'&&t<song.bars[0][0])return '弱起 · 第 4 拍'
  const i=barAt(t),frac=Math.max(0,(t-song.bars[i][0])/(endOf(i)-song.bars[i][0]))
- return '第 '+(i+1)+' 小节 · '+Math.min(4,1+Math.floor(frac*4+.06))+' 拍'
+ return '第 '+(i+1)+' 小节 · '+Math.min(beatsIn(i),1+Math.floor(frac*beatsIn(i)+.06))+' 拍'
 }
 function readLyrics(raw){
  const data=[],plain=[]
@@ -78,17 +80,17 @@ function strip(i){
  }
  const t0=song.bars[i][0],length=endOf(i)-t0
  if(lines&&groups.every(g=>g[1].length<=3)){
-  const beats=[[],[],[],[]]
+  const beats=Array.from({length:beatsIn(i)},()=>[])
   for(const [t,txt,end] of groups){
-   const b=Math.max(0,Math.min(3,Math.floor((t-t0)/length*4+.06)))
+   const b=Math.max(0,Math.min(beatsIn(i)-1,Math.floor((t-t0)/length*beatsIn(i)+.06)))
    beats[b].push('<span data-at="'+t+'" data-end="'+end+'">'+esc(txt)+'</span>')
   }
-  if(beats.every(g=>g.length<=4))return '<div class="caption measured">'+beats.map((g,k)=>'<div>'+g.join('')+'</div>').join('')+'</div>'
+  if(beats.every(g=>g.length<=4))return '<div class="caption measured" style="grid-template-columns:repeat('+beatsIn(i)+',1fr)">'+beats.map((g,k)=>'<div>'+g.join('')+'</div>').join('')+'</div>'
  }
  let last=-1
  return '<div class="caption '+(lines?'':'cue')+'">'+groups.map(([t,txt,end])=>{
-  const beat=Math.max(0,Math.min(3,Math.floor((t-t0)/length*4+.06)))
-  let prefix=last===beat?'':'<small>'+Number(beat+1)+'拍</small>'
+  const beat=t<t0&&song.id==='jude'?-2:Math.max(0,Math.min(beatsIn(i)-1,Math.floor((t-t0)/length*beatsIn(i)+.06)))
+  let prefix=last===beat?'':'<small>'+(beat===-2?'弱起':Number(beat+1)+'拍')+'</small>'
   last=beat
   return prefix+'<span data-at="'+t+'" data-end="'+end+'">'+esc(txt)+'</span>'
  }).join('')+'</div>'
@@ -100,7 +102,7 @@ function guitarMarkup(i,cs){
 }
 function pulseRow(i){
  const a=song.gtr[i]
- if(!a.length)return '<div class="ringout">吉他弱 · 和声参考</div>'
+ if(!a.length)return '<div class="ringout">'+(song.id==='jude'&&i<8?'吉他休止 · 和声参考':'吉他弱 · 和声参考')+'</div>'
  return '<div class="attack">'+a.map((v,k)=>'<b data-hit="'+v+'">'+(k%2?'&amp;':1+k/2)+'</b>').join('')+'</div>'
 }
 function instrumentSheet(){
@@ -113,7 +115,7 @@ function instrumentSheet(){
    let [t,ch,hits]=markers[j]
    let body=role==='guitar'?guitarMarkup(j,ch):role==='piano'?'<img loading="lazy" width="464" height="'+song.size[j]+'" class="grand" '+(song.pages?'src="'+song.pages[j]+'"':'')+' alt="双手钢琴谱"><i class="cursor"></i>':drums(hits)
    let label=role==='piano'?'<div class="kind">'+pretty(ch.join('  ·  '))+'<span>'+(song.actual[j]?'钢琴转写':'合奏改编')+'</span></div>':''
-   h+='<button aria-label="第 '+(j+1)+' 小节 '+ch.join(' ')+'" class="bar" data-i="'+j+'"><span class="no">'+String(j+1).padStart(2,'0')+'</span>'+label+'<div class="notation">'+body+'</div>'+(role==='guitar'?pulseRow(j):'')+'<div class="beats"><i></i><i></i><i></i><i></i></div>'+strip(j)+'</button>'
+   h+='<button aria-label="第 '+(j+1)+' 小节 '+ch.join(' ')+'" class="bar" data-i="'+j+'"><span class="no">'+String(j+1).padStart(2,'0')+(beatsIn(j)===2&&role!=='piano'?' · 2/4':'')+'</span>'+label+'<div class="notation">'+body+'</div>'+(role==='guitar'?pulseRow(j):'')+'<div class="beats">'+repeatN(beatsIn(j),()=>'<i></i>')+'</div>'+strip(j)+'</button>'
   }
   h+=repeatN(n-end+i,()=>'<div class="bar"></div>')+'</div>'
  }
@@ -127,8 +129,8 @@ function conductor(t,i){
   const k=Math.floor(v)
   el.querySelector('.cursor').style.left=(x[k]+(x[k+1]-x[k])*(v-k))+'%'
  }
- let part=Math.floor((t-song.bars[i][0])/(endOf(i)-song.bars[i][0])*8)
- el.querySelectorAll('.grip').forEach((g,k,all)=>g.classList.toggle('ring',all.length===1||k===(part<4?0:1)))
+ let part=Math.floor((t-song.bars[i][0])/(endOf(i)-song.bars[i][0])*beatsIn(i)*2)
+ el.querySelectorAll('.grip').forEach((g,k,all)=>g.classList.toggle('ring',all.length===1||k===(part<beatsIn(i)?0:1)))
  el.querySelectorAll('.attack b').forEach((b,k)=>b.classList.toggle('lit',k===part))
  el.querySelectorAll('[data-at]').forEach(x=>x.classList.toggle('word',+x.dataset.at<=t&&t<+x.dataset.end))
 }

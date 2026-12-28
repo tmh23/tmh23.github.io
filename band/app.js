@@ -51,7 +51,7 @@ async function openRoom(){
 $('retry').onclick=()=>location.reload()
 window.addEventListener('hashchange',()=>location.reload())
 async function unlock(name,signal,progress){
- const res=await fetch('data/'+name+'.bin',{signal})
+ const res=await fetch('data/'+name+'.bin'+(name==='library'?'?v=7':''),{signal})
  if(!res.ok)throw new Error('HTTP '+res.status)
  const size=+res.headers.get('content-length')
  let bytes
@@ -204,7 +204,7 @@ function score(){
    if(!markers.some(m=>Math.abs(m[0]-t)<1.5)&&(!custom||/前奏|间奏|尾奏/.test(label)))markers.push([t,label,true])
   })
   markers.sort((a,b)=>a[0]-b[0])
-  h+=markers.map(([t,text,inter,tokens],i)=>'<button class="sing" data-i="'+i+'"><time>'+time(t)+'</time><span class="lyric">'+(tokens?tokens.map(([x,w])=>'<span data-word="'+x+'">'+esc(w)+'</span>').join(''):esc(text))+'</span>'+(!custom&&!inter?pitchSVG(t,markers[i+1]?.[0]??song.duration):'')+'<small>'+(!inter?barLabel(t):'段落')+'</small></button>').join('')
+  h+=markers.map(([t,text,inter,tokens],i)=>'<button class="sing" data-i="'+i+'"><time>'+time(t)+'</time><span class="lyric">'+(tokens?tokens.map(([x,w])=>'<span data-word="'+x+'">'+esc(w)+'</span>').join(''):esc(text))+'</span>'+(!custom&&!inter?pitchSVG(t,markers[i+1]?.[0]??song.duration):'')+'<small>'+(!inter?barLabel(t)+(song.id==='jude'&&t>=189.5&&t<423?' · 合唱第 '+(1+Math.floor((barAt(t)-59)/4))+' 轮':''):'段落')+'</small></button>').join('')
  }else{
   h=instrumentSheet()
  }
@@ -224,7 +224,12 @@ function locate(immediate){
  let top=Math.max(0,y-Math.max(role==='vocals'?18:45,(scrollBox.clientHeight-el.offsetHeight)*.34))
  scrollBox.scrollTo({top,behavior:immediate||matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
 }
-function liveBpm(){return song.id==='sky'&&position()>=307.94?78:Math.round(song.bpm)}
+function liveBpm(){
+ if(song.meter){
+  const i=barAt(position()),a=Math.max(0,i-1),b=Math.min(song.bars.length-1,i+2)
+  return Math.round(60*song.meter.slice(a,b).reduce((n,x)=>n+x,0)/(song.bars[b][0]-song.bars[a][0]))
+ }
+ return song.id==='sky'&&position()>=307.94?78:Math.round(song.bpm)}
 function position(){return pending??(a.currentTime||0)}
 function update(force=false){
  if(!markers.length)return
@@ -234,11 +239,11 @@ function update(force=false){
  $('now').textContent=time(t);$('seek').value=t;$('needle').style.left=p*100+'%'
  $('p1').setAttribute('offset',p);$('p2').setAttribute('offset',p)
  let s=section(t)
- const bpm=liveBpm()
+ const bpm=liveBpm(),sig=beatsIn(barAt(t))+'/4'
  const meter=$('meta').querySelector('.meters')
- if(meter.dataset.bpm!==String(bpm)){
-  meter.dataset.bpm=bpm
-  meter.innerHTML='<b>'+song.artist+'</b><em></em>'+icon('metronome')+bpm+' BPM<em></em>4/4<em></em>'+pretty(song.key)+' 调'
+ if(meter.dataset.bpm!==String(bpm)+sig){
+  meter.dataset.bpm=String(bpm)+sig
+  meter.innerHTML='<b>'+song.artist+'</b><em></em>'+icon('metronome')+bpm+' BPM<em></em>'+sig+'<em></em>'+pretty(song.key)+' 调'
  }
  if(sect!==s){sect=s;$('section').innerHTML=song.sections[s][1]+icon('chevron-down')}
  let i=idx(markers,t+.025)
@@ -259,7 +264,7 @@ function update(force=false){
   const line=items[i].querySelector('.pitch i')
   if(line)line.style.left=Math.min(100,Math.max(0,100*(t-markers[i][0])/((markers[i+1]?.[0]??song.duration)-markers[i][0])))+'%'
  }else{
-  let beat=Math.max(0,Math.min(3,Math.floor((t-markers[i][0])*4/(endOf(i)-markers[i][0]))))
+  let beat=Math.max(0,Math.min(beatsIn(i)-1,Math.floor((t-markers[i][0])*beatsIn(i)/(endOf(i)-markers[i][0]))))
   conductor(t,i)
   if(tick!==beat){tick=beat;items[i].querySelectorAll('.beats i').forEach((el,j)=>el.classList.toggle('on',j===tick))}
  }
@@ -329,7 +334,8 @@ $('help').onclick=()=>{
   piano:'上谱表右手，下谱表左手，注意两行各自的谱号。钢琴转写来自钢琴分轨，合奏改编取自人声、吉他等声部与低音。音符和时值经过量化，可能有误。点 XML 可下载双手练习谱。',
   vocals:'播放时高亮当前歌词，带逐字时间的歌词会随拍标出唱到的位置。点「歌词」导入自己的 LRC 或逐行文本。点击句子可从该句练习。'
  }
- modal('练习说明','<strong>'+roles[role][1]+'</strong><p>'+hints[role]+'</p><strong>跟谱与循环</strong><p>歌词在四拍下方按拍分组，长词旁标出起拍。逐句歌词按人声估算分拍，导入逐字时间可以更准。点谱面或段落跳转，左右键切换小节。手动滑动暂停跟谱，点「跟谱」恢复。点 A–B 设置起点，再点设置终点，第三次取消。</p><strong>伴奏</strong><p>「原曲」播放完整录音，「去'+roles[role][3]+'」播放减去当前声部的伴奏。分轨可能有串音，去钢琴仍可能听见合成器。节拍、谱面与进唱时间根据本地录音整理，部分段落有误差。</p>')
+ if(song.id==='jude')hints[role]+=' 本曲人声弱起，钢琴随后进入。两段桥段各有一小节 2/4。合唱按录音分轮，可用段落菜单直接跳转。'
+ modal('练习说明','<strong>'+roles[role][1]+'</strong><p>'+hints[role]+'</p><strong>跟谱与循环</strong><p>谱下歌词按拍分组，长词旁标出起拍。逐句歌词按人声估算分拍，导入逐字时间可以更准。点谱面或段落跳转，左右键切换小节。手动滑动暂停跟谱，点「跟谱」恢复。点 A–B 设置起点，再点设置终点，第三次取消。</p><strong>伴奏</strong><p>「原曲」播放完整录音，「去'+roles[role][3]+'」播放减去当前声部的伴奏。分轨可能有串音，去钢琴仍可能听见合成器。节拍、谱面与进唱时间根据本地录音整理，部分段落有误差。</p>')
 }
 let resizeTimer
 window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(song&&!panel.open)score()},150)})
