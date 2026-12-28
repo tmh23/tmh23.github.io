@@ -21,7 +21,10 @@ function list(){
 $('choose').onclick=()=>modal('练习曲目',list()+'<button class="sub" id="morePhone">'+icon('qr-code')+'邀请乐手</button>')
 document.addEventListener('click',e=>{
  const item=e.target.closest('[data-song]')
- if(item){panel.close();if(item.dataset.song!==song.id)selectSong(item.dataset.song)}
+ if(item){panel.close();if(item.dataset.song!==song.id){
+  if(!ensemble)selectSong(item.dataset.song)
+  else if(!noControl())conduct(0,false,false,rate,item.dataset.song)
+ }}
  if(e.target.closest('#morePhone'))phone()
 })
 let roomKey
@@ -150,18 +153,19 @@ $('phone').onclick=phone
 function selectSong(id){
  a.pause();song=songs.find(s=>s.id===id)||songs[0];put('song',song.id);loop=null;setLoop()
  resume=false
- document.title=song.title+' · 同频';$('list').innerHTML=list()
+ $('songCount').textContent=songs.length;document.title=song.title+' · 同频';$('list').innerHTML=list()
  $('meta').innerHTML='<img src="'+song.id+'.jpg" alt=""><div><h1>'+song.title+'</h1><div class="meters"><b>'+song.artist+'</b><em></em>'+icon('metronome')+Math.round(song.bpm)+' BPM<em></em>4/4<em></em>'+pretty(song.key)+' 调</div></div>'
  $('end').textContent=time(song.duration);$('seek').max=song.duration
  $('wave').innerHTML='<defs><linearGradient id="p"><stop id="p1" stop-color="#f35330"/><stop id="p2" stop-color="#c8c9c8"/></linearGradient></defs><path fill="url(#p)" d="'+song.wave.map((v,i)=>'M'+(4*i)+' '+(40-Math.max(5,v*.4))+'h2.6v'+Math.max(10,v*.8)+'h-2.6Z').join('')+'"/>'
- source(0);render()
+ if(!ensemble)source(0);render()
 }
 
 function modes(){
+ if(ensemble)return
  $('minus').textContent='去'+roles[role][3]
  for(const id of ['full','minus']){
   const on=(id==='minus')===minus;$(id).classList.toggle('active',on);$(id).setAttribute('aria-pressed',on)
-  $(id).onclick=()=>{if(!on){minus=!minus;put('minus',minus);source();if(minus)explain()}}
+  $(id).onclick=()=>{if(!on&&!ensemble){minus=!minus;put('minus',minus);source();if(minus)explain()}}
  }
 }
 function explain(){if(role==='piano'&&['yellow','sky','airport'].includes(song.id))toast('钢琴声部较弱，两版听感接近')}
@@ -185,8 +189,8 @@ $('roles').onclick=e=>{
  const id=e.target.closest('button')?.dataset.role
  if(!id||id===role)return
  role=id;put('role',id)
- if(minus)source();else modes()
- render();if(minus)explain()
+ if(!ensemble){if(minus)source();else modes()}else announce(ensemble)
+ render();if(minus&&!ensemble)explain()
 }
 function section(t){return idx(song.sections,t)}
 function cols(){return scrollBox.clientWidth<610?2:scrollBox.clientWidth<775?3:4}
@@ -230,13 +234,13 @@ function liveBpm(){
   return Math.round(60*song.meter.slice(a,b).reduce((n,x)=>n+x,0)/(song.bars[b][0]-song.bars[a][0]))
  }
  return song.id==='sky'&&position()>=307.94?78:Math.round(song.bpm)}
-function position(){return pending??(a.currentTime||0)}
+function position(){return ensemble?bandTime(ensemble):pending??(a.currentTime||0)}
 function update(force=false){
  if(!markers.length)return
  let t=position()
  if(loop?.b!=null&&!a.paused&&t>=loop.b){a.currentTime=loop.a;t=loop.a;force=true}
  const p=Math.min(1,t/song.duration)
- $('now').textContent=time(t);$('seek').value=t;$('needle').style.left=p*100+'%'
+ $('now').textContent=time(t);if(!ensemble||!$('seek').matches(':active'))$('seek').value=t;$('needle').style.left=p*100+'%'
  $('p1').setAttribute('offset',p);$('p2').setAttribute('offset',p)
  let s=section(t)
  const bpm=liveBpm(),sig=beatsIn(barAt(t))+'/4'
@@ -270,22 +274,25 @@ function update(force=false){
  }
 }
 function seek(t,keep=false){
+ if(ensemble)return bandSeek(t)
  t=Math.max(0,Math.min(song.duration,t))
  if(loop?.b!=null&&!keep&&(t<loop.a||t>=loop.b)){loop=null;setLoop()}
  if(pending!==null)pending=t;else a.currentTime=t
  update(true)
 }
-$('seek').oninput=e=>{if(!follow)setFollow(true);seek(+e.target.value)}
+$('seek').onchange=e=>{if(ensemble)seek(+e.target.value)}
+$('seek').oninput=e=>{if(ensemble)return;if(!follow)setFollow(true);seek(+e.target.value)}
 function step(d){
  const b=song.bars,i=idx(b,position()+.03)+d
  seek(i<0?0:i>=b.length?song.duration:b[i][0]);setFollow(true)
 }
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
 async function play(){
+ if(ensemble)return
  if(a.ended)seek(loop?.a||0)
  try{await a.play()}catch(e){if(e.name!=='AbortError')toast('请再点一次播放')}
 }
-function toggle(){
+function toggle(){if(ensemble)return transportBand();
  if(!song)return
  if(failedAudio)return source(position(),true)
  if(loadingAudio){resume=!resume;indicator();toast(resume?'载入后自动播放':'已取消自动播放');return}
@@ -293,12 +300,13 @@ function toggle(){
 $('play').onclick=toggle
 function anim(){update();if(!a.paused&&!document.hidden)raf=requestAnimationFrame(anim)}
 function changed(){
+ if(ensemble)return
  indicator()
  cancelAnimationFrame(raf);if(!a.paused)anim()
 }
 a.onplay=a.onpause=changed;a.ontimeupdate=()=>update()
 a.onended=()=>{if(loop?.b!=null){seek(loop.a,true);play()}else changed()}
-a.onerror=()=>{if(a.hasAttribute('src')){failedAudio=true;audioCache.delete(song.id+'-'+(minus?role:'full'));indicator();toast('音频无法播放，请重试')}}
+a.onerror=()=>{if(!ensemble&&a.hasAttribute('src')){failedAudio=true;audioCache.delete(song.id+'-'+(minus?role:'full'));indicator();toast('音频无法播放，请重试')}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){changed();update(true)}})
 document.addEventListener('keydown',e=>{
  if(!song||panel.open||/INPUT|TEXTAREA/.test(e.target.tagName))return
@@ -311,8 +319,9 @@ $('section').onclick=()=>{
  $('inner').querySelectorAll('button').forEach(b=>b.onclick=()=>{panel.close();seek(+b.dataset.t);setFollow(true)})
 }
 $('speed').onclick=()=>{
+ if(ensemble&&!ensemble.lead)return
  modal('播放速度',[.5,.65,.75,.85,.9,1,1.1,1.25,1.5].map(r=>'<button class="menuBtn '+(r===rate?'active':'')+'" data-r="'+r+'">'+(r===1?'1.0':r)+'× <small>'+Math.round(liveBpm()*r)+' BPM</small>'+(r===rate?icon('check'):'')+'</button>').join(''))
- $('inner').querySelectorAll('button').forEach(b=>b.onclick=()=>{rate=+b.dataset.r;a.defaultPlaybackRate=a.playbackRate=rate;$('speed').textContent=(rate===1?'1.0':rate)+'×';panel.close()})
+ $('inner').querySelectorAll('button').forEach(b=>b.onclick=()=>{if(ensemble){panel.close();conduct(position(),ensemble.plan.on,false,+b.dataset.r);return}rate=+b.dataset.r;a.defaultPlaybackRate=a.playbackRate=rate;$('speed').textContent=(rate===1?'1.0':rate)+'×';panel.close()})
 }
 function setLoop(){
  $('loop').classList.toggle('active',!!loop);$('loop').querySelector('span').textContent=loop&&!loop.b?'设 B':'A–B'
@@ -320,6 +329,7 @@ function setLoop(){
  if(loop){r.style.left=loop.a/song.duration*100+'%';r.style.width=((loop.b??loop.a)-loop.a)/song.duration*100+'%'}
 }
 $('loop').onclick=()=>{
+ if(ensemble)return
  const t=position()
  if(!loop){loop={a:t};toast('已设 A 点，播放或拖动后再点一次设 B 点')}
  else if(loop.b!=null||t<=loop.a+.4){loop=null;toast('已取消循环')}
@@ -348,3 +358,350 @@ function pitchSVG(t,until){
  seg.forEach((note,i)=>{if(note)path+='M'+i+' '+Math.max(2,Math.min(36,19+1.3*(song.center-note)))+'h1.08'})
  return '<div class="pitch"><svg preserveAspectRatio="none" viewBox="0 0 '+seg.length+' 38"><path d="'+path+'" stroke="currentColor" stroke-width="3" fill="none"/></svg><i></i></div>'
 }
+
+// One private channel per invitation. No song data is published by this transport.
+async function connectBand(b){
+ const receive=m=>{if(ensemble===b)bandReceive(b,m)}
+ if(typeof roomKey==='undefined'){
+  const stream=new EventSource('ensemble')
+  stream.onopen=()=>{b.online=1;announce(b)}
+  stream.onerror=()=>{b.online=0}
+  stream.onmessage=e=>{try{receive(JSON.parse(e.data))}catch{}}
+  b.send=m=>fetch('ensemble',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m),keepalive:true}).catch(()=>{})
+  b.close=()=>stream.close()
+  return
+ }
+ const enc=new TextEncoder(),dec=new TextDecoder()
+ const secret=Uint8Array.from(atob(location.hash.slice(1).replaceAll('-','+').replaceAll('_','/')+'='),x=>x.charCodeAt(0))
+ const baseKey=await crypto.subtle.importKey('raw',secret,'HKDF',false,['deriveBits'])
+ const material=new Uint8Array(await crypto.subtle.deriveBits({name:'HKDF',salt:enc.encode('tongpin/ensemble/1'),info:enc.encode(location.pathname),hash:'SHA-256'},baseKey,384))
+ const topic='tp1/'+Array.from(material.slice(32),x=>x.toString(16).padStart(2,'0')).join('')
+ const key=await crypto.subtle.importKey('raw',material.slice(0,32),'AES-GCM',false,['encrypt','decrypt'])
+ if(!window.mqtt)await new Promise((resolve,reject)=>{
+  const tag=document.createElement('script')
+  tag.src='mqtt.min.js';tag.onload=resolve;tag.onerror=reject;document.head.append(tag)
+ })
+ if(ensemble!==b)return
+ const sockets=[],active=new Set(),seen=new Set()
+ b.send=async m=>{
+  const iv=crypto.getRandomValues(new Uint8Array(12))
+  const body=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify({...m,stamp:Date.now()})))
+  const payload=new Uint8Array(12+body.byteLength)
+  payload.set(iv);payload.set(new Uint8Array(body),12)
+  for(const c of active)if(c.connected)c.publish(topic,payload,{qos:0,retain:false})
+ }
+ b.close=()=>{for(const c of sockets)c.end(true);active.clear()}
+ for(const uri of ['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt']){
+  const c=mqtt.connect(uri,{clientId:'tp'+b.id,clean:true,connectTimeout:8000,keepalive:30,reconnectPeriod:5000,queueQoSZero:false,resubscribe:false,timerVariant:'native'})
+  sockets.push(c)
+  c.on('connect',()=>c.subscribe(topic,{qos:0},(err,grant)=>{
+   if(err||!grant?.length||grant[0].qos>2||ensemble!==b)return
+   active.add(c);b.online=active.size;announce(b)
+  }))
+  c.on('error',()=>{})
+  c.on('close',()=>{active.delete(c);b.online=active.size})
+  c.on('message',async (ch,pkt,meta)=>{
+   if(ch!==topic||meta.retain||pkt.length>3072||pkt.length<30||ensemble!==b)return
+   const iv=pkt.subarray(0,12),id=iv.toString('hex')
+   if(seen.has(id))return
+   try{
+    const msg=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv},key,pkt.subarray(12))))
+    if(seen.has(id)||Math.abs(Date.now()-msg.stamp)>120000)return
+    seen.add(id);if(seen.size>512)seen.delete(seen.values().next().value)
+    receive(msg)
+   }catch{}
+  })
+ }
+}
+
+let ensemble=null
+const monotime=()=>performance.now()/1000
+const bandNow=b=>monotime()+b.offset
+const bandTime=b=>!b.plan.on?b.plan.from:Math.min(song.duration,b.plan.from+Math.max(0,bandNow(b)-b.plan.at)*b.plan.rate)
+const noControl=()=>{if(ensemble&&!ensemble.lead){toast('领奏控制全队进度');return true}return false}
+const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(9)),x=>x.toString(16).padStart(2,'0')).join('')
+function sendBand(b,m){b.send?.({...m,id:b.id,role})}
+function team(b){
+ return [role,...Array.from(b.people.values(),v=>v.role)]
+}
+function publish(b,extra={}){
+ sendBand(b,{kind:'state',plan:b.plan,players:team(b),...extra})
+}
+function announce(b){
+ if(ensemble!==b)return
+ if(b.lead)publish(b)
+ else{
+  const sent=monotime()
+  b.queries.add(sent)
+  if(b.queries.size>12)b.queries.delete(b.queries.values().next().value)
+  sendBand(b,{kind:'ping',sent,host:b.host,ready:b.samples.length>=2,rtt:b.rtt})
+ }
+}
+function bandReceive(b,m){
+ if(!m||m.id===b.id||!Object.hasOwn(roles,m.role)||!/^[a-f0-9]{18}$/.test(m.id))return
+ const now=monotime()
+ if(b.lead){
+  if(m.kind==='ping'&&Number.isFinite(m.sent)&&(!m.host||m.host===b.id)){
+   if(m.host===b.id&&m.ready)b.people.set(m.id,{role:m.role,seen:now,rtt:Number.isFinite(m.rtt)?m.rtt:0})
+   publish(b,{to:m.id,echo:m.sent,recv:now,sent:monotime()})
+  }else if(m.kind==='leave'){b.people.delete(m.id);publish(b)}
+  else if(m.kind==='state'&&!m.to&&(m.plan?.on||m.players?.length>1||m.id<b.id)&&!b.people.size&&!b.plan.on){
+   // A second conductor can switch to following an established session.
+   b.conflict=now
+  }
+  return
+ }
+ if(b.host&&b.host!==m.id)return
+ if(m.kind==='end'&&b.host===m.id){leaveBand('领奏已结束合奏');return}
+ const p=m.plan
+ if(m.kind!=='state'||!p||!songs.some(s=>s.id===p.song)||!Number.isInteger(p.rev)||!Number.isFinite(p.at)||!Number.isFinite(p.from)||!(p.rate>=.5&&p.rate<=1.5)||typeof p.on!=='boolean')return
+ if(m.to===b.id&&b.queries.has(m.echo)&&Number.isFinite(m.recv)&&Number.isFinite(m.sent)){
+  b.queries.delete(m.echo)
+  const rtt=now-m.echo-(m.sent-m.recv)
+  if(rtt<0||rtt>4)return
+  const offset=((m.recv-m.echo)+(m.sent-now))/2
+  b.samples=b.samples.filter(s=>now-s.t<24)
+  b.samples.push({t:now,rtt,offset})
+  const best=b.samples.reduce((a,c)=>a.rtt<c.rtt?a:c)
+  b.offset=best.offset;b.rtt=best.rtt;b.host=m.id
+  if(b.samples.length<=2)setTimeout(()=>announce(b),90)
+ }
+ if(!b.host||p.rev<b.plan.rev)return
+ b.last=now
+ if(Array.isArray(m.players))b.roster=m.players.filter(k=>Object.hasOwn(roles,k)).slice(0,32)
+ if(p.rev>b.plan.rev||b.lost){
+  b.lost=false
+  applyPlan(b,p)
+ }
+}
+function bandGrid(){
+ const grid=[]
+ song.bars.forEach(([t],i)=>{
+  const beats=beatsIn(i)
+  let dt=((song.bars[i+1]?.[0]??song.duration)-t)/beats
+  if(i===song.bars.length-1&&i>0)dt=(t-song.bars[i-1][0])/beatsIn(i-1)
+  for(let j=0;j<beats;j++)if(t+j*dt<song.duration)grid.push({t:t+j*dt,j,beats,dt})
+ })
+ return grid
+}
+function timeline(b,plan){
+ const first=b.grid.findIndex(x=>x.t>=plan.from-.002)
+ if(first<0||!plan.on)return []
+ const ticks=b.grid.slice(first)
+ if(plan.count){
+  const x=ticks[0]
+  for(let k=1;k<=4;k++)ticks.unshift({t:x.t-k*x.dt,j:4-k,beats:4,count:true})
+ }
+ return ticks.map(x=>({...x,due:plan.at+(x.t-plan.from)/plan.rate}))
+}
+function clearClicks(b){
+ for(const node of b.clicks)try{node.stop()}catch{}
+ b.clicks.clear()
+}
+function scheduleClicks(b){
+ if(ensemble!==b||!b.plan.on||b.lost)return
+ const ctx=b.ctx,now=bandNow(b)
+ if(ctx.state!=='running')return
+ const delay=Math.min(.2,(ctx.outputLatency||0)+(ctx.baseLatency||0))
+ while(b.next<b.events.length&&b.events[b.next].due<now+.18+delay){
+  const ev=b.events[b.next++]
+  if(ev.due<now-.03||b.silent)continue
+  const start=ctx.currentTime+Math.max(.001,ev.due-now-delay)
+  const o=ctx.createOscillator(),g=ctx.createGain()
+  o.type='sine';o.frequency.value=ev.j===0?1540:980
+  g.gain.setValueAtTime(.0001,start)
+  g.gain.exponentialRampToValueAtTime(ev.j===0 ? .4 : .27,start+.0018)
+  g.gain.exponentialRampToValueAtTime(.0001,start+.048)
+  o.connect(g);g.connect(ctx.destination);b.clicks.add(o)
+  o.onended=()=>{b.clicks.delete(o);o.disconnect();g.disconnect()}
+  o.start(start);o.stop(start+.052)
+ }
+}
+function applyPlan(b,p){
+ clearClicks(b)
+ b.plan=p;rate=p.rate
+ $('speed').textContent=(rate===1?'1.0':rate)+'×'
+ if(song.id!==p.song){selectSong(p.song);b.grid=bandGrid()}
+ b.events=timeline(b,p);b.next=0;b.phase=-1;b.finished=false
+ if(p.on&&panel.open&&$('bandRoster'))panel.close()
+ setFollow(true);update(true);drawBand(b);scheduleClicks(b)
+}
+function conduct(from,on,count=false,speed=rate,id=song.id){
+ const b=ensemble
+ if(!b?.lead)return
+ const p={song:id,from,rate:speed,on,count,at:monotime(),rev:b.plan.rev+1}
+ if(on){
+  const x=b.grid.find(q=>q.t>=from-.002)
+  const lead=b.local ? .32 : Math.min(2.8,Math.max(1.15,...Array.from(b.people.values(),row=>row.rtt*.7+.3)))
+  p.at+=lead+(count&&x?(x.dt*4-(x.t-from))/speed:0)
+ }
+ applyPlan(b,p);publish(b)
+ for(const ms of [180,580])setTimeout(()=>{if(ensemble===b&&b.plan===p)publish(b)},ms)
+}
+function transportBand(){
+ const b=ensemble
+ if(!b)return
+ if(b.conflict)return bandDialog()
+ if(b.ctx.state!=='running')b.ctx.resume().catch(()=>{})
+ if(!b.lead)return bandDialog()
+ if(b.plan.on)conduct(bandTime(b),false)
+ else{
+  if(!b.online)return bandDialog()
+  if(panel.open)panel.close()
+  conduct(bandTime(b)>=song.duration-.05?0:bandTime(b),true,true)
+ }
+}
+function bandSeek(t){
+ if(noControl())return
+ const b=ensemble
+ conduct(Math.max(0,Math.min(song.duration,t)),b.plan.on&&t<song.duration)
+}
+function drawBand(b){
+ const p=b.plan,now=bandNow(b)
+ while(b.phase+1<b.events.length&&b.events[b.phase+1].due<=now)b.phase++
+ const ev=b.events[b.phase],run=p.on&&!b.finished
+ let status=!b.online?'连接中':!b.lead&&!b.host?'等待领奏':b.lost?'正在重连':run?(ev?.count?'预备 '+(ev.j+1):!ev?'准备起拍':'第 '+(barAt(position())+1)+' 小节'):b.finished?'已结束':'已就位'
+ if(b.ctx.state!=='running')status='点此开声'
+ const n=b.lead?team(b).length:b.roster.length
+ const mark=[status,ev?.j,ev?.beats,n,b.silent,run,b.online].join()
+ if(mark===b.mark)return
+ b.mark=mark
+ for(const btn of document.querySelectorAll('.jamButton')){
+  btn.classList.add('joined')
+  btn.querySelector('span').textContent=(b.lead?'领奏':'合奏')+' · '+n
+ }
+ $('beatText').textContent=status
+ $('beatDots').innerHTML=repeatN(ev?.beats||4,j=>'<i class="'+(j===ev?.j?'hit':'')+'"></i>')
+ $('beatBox').classList.toggle('prep',!!ev?.count&&run)
+ $('play').innerHTML=icon(b.lead?(run?'pause':'play'):'radio')
+ $('play').setAttribute('aria-label',b.lead?(run?'暂停合奏':'开始合奏'):'查看合奏成员')
+ $('sound').innerHTML=icon(b.silent?'volume-x':'metronome')
+ $('sound').setAttribute('aria-pressed',String(!b.silent))
+ $('sound').setAttribute('aria-label',b.silent?'打开本机节拍器':'关闭本机节拍器')
+}
+function frameBand(b){
+ if(ensemble!==b)return
+ if(b.plan.on&&!b.lost){
+  if(bandTime(b)>=song.duration&&!b.finished){
+   b.finished=true
+   if(b.lead)conduct(song.duration,false)
+  }
+  if(!b.finished)update()
+ }
+ drawBand(b)
+ b.raf=requestAnimationFrame(()=>frameBand(b))
+}
+function watchBand(b){
+ const now=monotime()
+ for(const [id,row] of b.people)if(now-row.seen>10)b.people.delete(id)
+ if(!b.lead&&b.host&&now-b.last>10&&!b.lost){
+  const from=bandTime(b)
+  b.plan={...b.plan,from,on:false};b.lost=true;b.samples=[];clearClicks(b)
+  toast('领奏连接中断，已暂停同步')
+ }
+ if(b.conflict&&now-b.conflict>6)b.conflict=false
+ if(b.lost&&now-b.last>16){b.host=null;b.roster=[role];b.plan.rev=-1}
+ if(now-b.pulse>2.5){b.pulse=now;announce(b)}
+ renderLobby(b)
+}
+async function keepScreen(b){
+ if(!navigator.wakeLock||document.hidden||b.wake&&!b.wake.released)return
+ try{
+  const lock=await navigator.wakeLock.request('screen')
+  if(ensemble===b)b.wake=lock
+  else lock.release()
+ }catch{}
+}
+function enterBand(lead){
+ if(ensemble||!song)return
+ const Audio=window.AudioContext||window.webkitAudioContext
+ if(!Audio){$('inner').textContent='请使用支持 Web Audio 的浏览器。';return}
+ const ctx=new Audio({latencyHint:'interactive'})
+ ctx.resume().catch(()=>{})
+ const b=ensemble={lead,ctx,id:uid(),local:typeof roomKey==='undefined',people:new Map(),roster:[role],samples:[],queries:new Set(),offset:0,last:0,online:0,grid:bandGrid(),pulse:monotime(),born:monotime(),plan:{rev:lead?1:-1,from:0,song:song.id,rate,on:false,at:0},events:[],phase:-1,clicks:new Set(),oldRate:rate}
+ a.muted=true;a.pause();version++;a.onloadedmetadata=null
+ if(typeof request!=='undefined'){request?.abort();resume=false;loadingAudio=false;failedAudio=false}
+ a.removeAttribute('src');a.load();pending=null
+ loop=null;setLoop();cancelAnimationFrame(raf)
+ document.body.classList.add('inBand')
+ document.body.classList.toggle('playerOnly',!lead)
+ $('seek').disabled=!lead
+ for(const k of ['prev','next','speed'])$(k).disabled=!lead
+ $('play').setAttribute('aria-busy','false')
+ setFollow(true);update(true);bandDialog()
+ keepScreen(b);frameBand(b)
+ b.scheduler=setInterval(()=>scheduleClicks(b),32)
+ b.heartbeat=setInterval(()=>watchBand(b),330)
+ connectBand(b).catch(()=>{b.error=true;renderLobby(b)})
+ for(const t of [500,950,1700,2600,3900,5300])setTimeout(()=>{if(ensemble===b&&!b.lead)announce(b)},t)
+}
+function leaveBand(msg='已退出合奏'){
+ const b=ensemble
+ if(!b)return
+ const t=position()
+ sendBand(b,{kind:b.lead?'end':'leave'})
+ ensemble=null
+ clearClicks(b);clearInterval(b.heartbeat);clearInterval(b.scheduler);cancelAnimationFrame(b.raf)
+ setTimeout(()=>b.close?.(),350)
+ b.ctx.close().catch(()=>{});b.wake?.release().catch(()=>{})
+ document.body.classList.remove('inBand','playerOnly')
+ for(const k of ['prev','next','speed','seek'])$(k).disabled=false
+ for(const btn of document.querySelectorAll('.jamButton')){btn.classList.remove('joined');btn.querySelector('span').textContent='合奏'}
+ if(panel.open)panel.close()
+ rate=b.oldRate;$('speed').textContent=(rate===1?'1.0':rate)+'×'
+ a.muted=false;source(t);changed();update(true);toast(msg)
+}
+function bandDialog(){
+ if(!song)return
+ const b=ensemble
+ if(!b){
+  modal('乐队合奏','<div class="jamPiece"><img src="'+song.id+'.jpg" alt=""><div><strong>'+esc(song.title)+'</strong><small>'+roles[role][0]+' · '+liveBpm()+' BPM</small></div>'+icon('radio')+'</div><p>一人领奏，其他人加入。预备四拍后，各自的谱面同步滚动，只播放节拍器。</p><button class="primary" id="leadBand">'+icon('metronome')+'发起合奏</button><button class="sub" id="joinBand">'+icon('radio')+'加入合奏</button><div class="jamHint">'+(typeof roomKey==='undefined'?'请用同一台 Mac 的局域网链接。':'请使用同一邀请链接。合奏指令经公共中继加密传输。')+'请保持网页在前台。</div>')
+  $('leadBand').onclick=()=>enterBand(true)
+  $('joinBand').onclick=()=>enterBand(false)
+  return
+ }
+ modal(b.lead?'合奏 · 领奏台':'合奏 · 乐手','<div class="jamPiece"><img id="bandArt" alt=""><div><strong id="bandTitle"></strong><small id="bandInfo"></small></div>'+icon('radio')+'</div><div id="bandRoster"></div><p id="bandNote"></p><button class="primary" id="bandGo"></button><button class="sub" id="quitBand">'+(b.lead?'结束合奏':'退出合奏')+'</button>')
+ $('bandGo').onclick=()=>{
+  if(b.ctx.state!=='running')b.ctx.resume().catch(()=>{})
+  if(b.error||!b.online&&monotime()-b.born>10){leaveBand();enterBand(b.lead);return}
+  if(b.conflict){leaveBand();enterBand(false);return}
+  if(b.lead){panel.close();transportBand()}else panel.close()
+ }
+ $('quitBand').onclick=()=>leaveBand()
+ renderLobby(b)
+}
+function renderLobby(b){
+ if(!$('bandRoster')||!panel.open||ensemble!==b)return
+ const players=b.lead?team(b):b.roster,wait=!b.lead&&(!b.host||b.lost)
+ const retry=b.error||(!b.online&&monotime()-b.born>10)
+ let note=retry?'同步服务暂时不可用，请检查网络后重试。':b.conflict?'发现另一位领奏，建议加入对方的合奏。':!b.online?'正在连接合奏房间…':wait?'正在等领奏发起合奏。请确认大家打开的是同一份邀请链接。':b.lead?'其他乐手点「合奏」→「加入合奏」。你可以控制起拍、暂停、换歌和速度。':'领奏负责起拍和暂停。可以随时切换自己的乐器或关闭本机节拍器。'
+ if(!b.local&&b.online&&wait&&monotime()-b.born>11)note+=' 如果领奏已在线，请检查设备时间或切换网络。'
+ const key=[players.join(),song.id,b.lead,b.plan.rev,note,role].join('|')
+ if($('bandRoster').dataset.key===key)return
+ $('bandRoster').dataset.key=key
+ $('bandTitle').textContent=wait?'等待领奏选曲':song.title
+ $('bandArt').src=song.id+'.jpg'
+ $('bandInfo').textContent=roles[role][0]+' · '+players.length+' 人'+(wait?'':' · '+(b.plan.on?'合奏中':'已就位'))
+ $('bandRoster').innerHTML=Object.entries(roles).map(([r,v])=>{
+  const n=players.filter(x=>x===r).length
+  return '<div class="'+(n?'present':'')+'">'+icon(v[2])+'<b>'+v[0]+'</b><small>'+(n?(n>1?n+' 人':r===role?'我':r===players[0]?'领奏':'就位'):'等待')+'</small></div>'
+ }).join('')
+ $('bandNote').textContent=note
+ $('bandGo').disabled=!retry&&!b.online&&!b.plan.on
+ $('bandGo').textContent=retry?'重新连接':b.conflict?'切换为乐手':b.lead?b.plan.on?'暂停合奏':b.plan.from>0&&b.plan.from<song.duration?'继续合奏':'开始合奏':'查看谱面'
+}
+for(const btn of document.querySelectorAll('.jamButton'))btn.onclick=bandDialog
+$('beatBox').onclick=()=>{if(ensemble?.ctx.state!=='running')ensemble?.ctx.resume();else bandDialog()}
+$('sound').onclick=()=>{
+ const b=ensemble;if(!b)return
+ if(b.ctx.state!=='running'){b.ctx.resume();b.silent=false}
+ else b.silent=!b.silent
+ if(b.silent)clearClicks(b)
+ drawBand(b);toast(b.silent?'本机节拍器已关闭':'本机节拍器已打开')
+}
+document.addEventListener('visibilitychange',()=>{
+ const b=ensemble
+ if(!b||document.hidden)return
+ keepScreen(b);b.samples=[];b.ctx.resume().catch(()=>{});announce(b);update(true)
+})
+window.addEventListener('pagehide',()=>{if(ensemble)leaveBand()})

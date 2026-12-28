@@ -158,6 +158,42 @@ dialog{border-radius:22px 22px 0 0;margin:auto 0 0;width:100%;max-width:100%;pad
 .caption span{word-break:normal}
 @media(max-width:440px){.sing:has([data-word]){grid-template-columns:36px 1fr;column-gap:7px;padding:10px 8px}.sing:has([data-word]) small{margin-left:43px}}
 
+.jamButton{border:1px solid #ffd8ca;color:#c74019;background:#fff3ed;height:35px;padding:0 11px;gap:6px;font-size:14px;font-weight:600;border-radius:10px}
+.jamButton svg{width:18px;height:18px}
+.jamButton.joined{background:#23272b;border-color:transparent;color:#fff}
+.jamButton.joined svg{color:#ff7958}
+header .jamButton{margin-left:auto;margin-right:8px}
+aside .jamButton{flex:none;margin:23px 5px 0;height:43px}
+.asideHead{margin-top:21px}
+.jamPiece{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:16px;padding:12px;margin:2px 0 16px}
+.jamPiece img{width:52px;height:52px;border-radius:11px}
+.jamPiece strong{font-size:18px}
+.jamPiece small{display:block;margin-top:3px}
+.jamPiece svg{margin-left:auto;width:27px;color:var(--accent)}
+#bandRoster{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:16px}
+#bandRoster div{display:flex;flex-direction:column;align-items:center;gap:5px;padding:13px 0 10px;font-size:14px;background:#f6f6f5;border:1px solid transparent;border-radius:13px;color:#878989}
+#bandRoster .present{background:var(--tint);border-color:#ffdacd;color:#ad3617}
+#bandRoster .present small{color:inherit}
+#bandRoster svg{width:23px;height:23px}
+.jamHint{margin-top:16px;color:#72757a;font-size:13px;line-height:1.6;text-align:center}
+#bandGo:disabled{opacity:.45}
+#beatBox,#sound,.inBand .modes,.inBand #loop{display:none}
+.inBand #sound{display:flex;background:var(--tint);color:#ca3e15}
+.inBand #sound[aria-pressed=false]{background:#eaeaea;color:#777}
+.inBand #beatBox{display:flex;gap:5px;flex-direction:column;min-width:80px;align-items:center;font-size:13px;font-weight:600;line-height:1.25;height:43px;font-variant-numeric:tabular-nums}
+#beatDots{display:flex;gap:4px}#beatDots i{width:14px;height:5px;border-radius:4px;background:#dfdfdc}
+#beatDots i.hit{background:var(--accent)}
+#beatBox.prep{color:#c63d16}
+.playerOnly #prev,.playerOnly #next{visibility:hidden}
+.playerOnly #play{background:#272a2c;box-shadow:none}
+.playerOnly #play svg{fill:none}
+.inBand .tools :disabled{color:#777;cursor:default}
+@media(max-width:410px){header .brand span{display:none}}
+@media(max-height:510px) and (max-width:965px){#current{padding-right:154px}header .jamButton{padding-inline:7px}header .jamButton svg{display:none}}
+@media(max-height:510px) and (min-width:966px){header{display:none}}
+@media(max-width:387px){.inBand #beatBox{min-width:67px;font-size:12px}.inBand #sound{min-width:34px}}
+.jamButton.joined:hover{background:#32373a!important}
+
 body.locked>:not(#gate){display:none!important}
 #gate{display:grid;width:100%;place-items:center;text-align:center;padding:22px}
 #gate>div{padding:36px 22px 40px;border:1px solid var(--line);background:white;border-radius:22px;width:min(100%,380px);box-shadow:0 10px 40px #28251908}
