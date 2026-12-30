@@ -178,7 +178,7 @@ $('roles').onclick=e=>{
 function section(t){return idx(song.sections,t)}
 function cols(){return scrollBox.clientWidth<610?2:scrollBox.clientWidth<775?3:4}
 function score(){
- pianoSetup()
+ setPianoView();pianoSetup()
  let h='';markers=[];active=sect=tick=-1
  lines=currentWords()
  lay=align(lines)
@@ -194,9 +194,9 @@ function score(){
   markers.sort((a,b)=>a[0]-b[0])
   h+=markers.map(([t,text,inter,tokens],i)=>'<button class="sing" data-i="'+i+'"><time>'+time(t)+'</time><span class="lyric">'+(tokens?tokens.map(([x,w])=>'<span data-word="'+x+'">'+esc(w)+'</span>').join(''):esc(text))+'</span>'+(!custom&&!inter?pitchSVG(t,markers[i+1]?.[0]??song.duration):'')+'<small>'+(!inter?barLabel(t)+(song.id==='jude'&&t>=189.5&&t<423?' · 合唱第 '+(1+Math.floor((barAt(t)-59)/4))+' 轮':''):'段落')+'</small></button>').join('')
  }else{
-  h=instrumentSheet()
+  h=overview()?pianoOverview():instrumentSheet()
  }
- $('sheet').innerHTML=h;if($('retrySheet'))$('retrySheet').onclick=score;items=[...$('sheet').querySelectorAll('button[data-i]')];update(true)
+ $('sheet').innerHTML=h;gridSize();if($('retrySheet'))$('retrySheet').onclick=score;items=[...$('sheet').querySelectorAll('button[data-i]')];update(true)
 }
 $('sheet').onclick=e=>{
  if(e.target.closest('#addLyrics'))return edit()
@@ -209,7 +209,7 @@ for(const evt of ['wheel','touchmove'])scrollBox.addEventListener(evt,()=>{if(fo
 function locate(immediate){
  let el=items[active];if(!follow||!el)return
  let y=el.getBoundingClientRect().top-scrollBox.getBoundingClientRect().top+scrollBox.scrollTop
- let top=Math.max(0,y-Math.max(role==='vocals'?18:45,(scrollBox.clientHeight-el.offsetHeight)*.34))
+ let top=overview()?Math.max(0,y-.5):Math.max(0,y-Math.max(role==='vocals'?18:45,(scrollBox.clientHeight-el.offsetHeight)*.34))
  scrollBox.scrollTo({top,behavior:immediate||matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
 }
 function liveBpm(){
@@ -236,7 +236,7 @@ function update(force=false){
  if(sect!==s){sect=s;$('section').innerHTML=song.sections[s][1]+icon('chevron-down')}
  let i=idx(markers,t+.025)
  if(i!==active||force){
-  items[active]?.classList.remove('active');active=i;items[i].classList.add('active');tick=-1
+  items[active]?.classList.remove('active');active=i;items[i].classList.add('active');tick=-1;displayPair(i)
   locate(force)
  }
  if(role==='vocals'){
@@ -328,7 +328,7 @@ $('help').onclick=()=>{
  let hints={
   drums:'鼓谱按八分音符简化。上方叉号为镲，中间为军鼓，下方为底鼓。整小节休止时可等待进鼓。',
   guitar:'默认按原指法弹，每升降一个半音移动一品。降到零品请取下变调夹，继续降调时按新指法弹。点夹位按钮可切换到「不夹」，再点一次恢复自动夹位。变调夹模式上方是相对指法，下方是实际和弦。标准调弦，左至右六弦到一弦。× 不弹，○ 空弦。两和弦各占两拍。数字与 &amp; 表示八分拍位，深色为吉他起音估计。',
-  piano:'上谱表右手，下谱表左手，注意两行各自的谱号。钢琴转写来自钢琴分轨，合奏改编取自人声、吉他等声部与低音。音符和时值经过量化，可能有误。点 XML 可下载双手练习谱。',
+  piano:'总览可同时查看至少 20 小节，跟谱时当前行停在顶部。较高的手机竖屏还会放大当前和下一小节。点「放大」切换到逐行大谱，点「20+ 小节」返回总览。上谱表右手，下谱表左手，注意两行各自的谱号。钢琴转写来自钢琴分轨，合奏改编取自人声、吉他等声部与低音。音符和时值经过量化，可能有误。点 XML 可下载双手练习谱。',
   vocals:'播放时高亮当前歌词，带逐字时间的歌词会随拍标出唱到的位置。点「歌词」导入自己的 LRC 或逐行文本。点击句子可从该句练习。'
  }
  if(song.id==='jude')hints[role]+=' 本曲人声弱起，钢琴随后进入。两段桥段各有一小节 2/4。合唱按录音分轮，可用段落菜单直接跳转。'
@@ -886,4 +886,101 @@ function pianoBar(j){
  if(!activePlate)return '<span class="sheetPending">'+keyName()+' 调 · 排谱中</span><i class="cursor" hidden></i>'
  const src=activePlate.pages?.[j]||'piano/'+song.id+'-'+(j+1)+'.svg'
  return '<img loading="lazy" width="464" height="'+activePlate.size[j]+'" class="grand" src="'+src+'" alt="'+keyName()+' 调双手钢琴谱"><i class="cursor"></i>'
+}
+
+// Fit complete measures into the available score pane, including during row changes.
+let pianoWide=get('pianoWide',false)===true
+const overview=()=>role==='piano'&&!pianoWide
+function setPianoView(){
+ const piano=role==='piano',dense=overview(),btn=$('pianoView')
+ document.body.classList.toggle('readingPiano',dense)
+ btn.hidden=!piano
+ btn.textContent=dense?'放大':'20+ 小节'
+ btn.title=dense?'查看大谱':'切换到至少 20 小节的总览'
+ btn.setAttribute('aria-label',btn.title)
+ $('heading').hidden=piano
+ $('readingPair').hidden=!dense
+ if(!dense)$('readingPair').replaceChildren()
+}
+$('pianoView').onclick=()=>{
+ if(role!=='piano')return
+ const anchor=!follow&&items.find(b=>b.getBoundingClientRect().bottom>scrollBox.getBoundingClientRect().top+1)
+ pianoWide=!pianoWide
+ put('pianoWide',pianoWide)
+ score()
+ if(anchor){
+  const row=items[+anchor.dataset.i]
+  if(row)scrollBox.scrollTop+=row.getBoundingClientRect().top-scrollBox.getBoundingClientRect().top
+ }
+}
+function gridSize(){
+ if(!overview())return
+ const width=scrollBox.clientWidth,height=scrollBox.clientHeight
+ if(!width||!height)return
+ // Reserve one row for the two partial rows during a scroll or a short final row.
+ let best=-1,columns=4,rows=6
+ for(const c of [3,4,5,7,10]){
+  const r=Math.ceil(20/c)+1
+  const w=width/c,h=(height-2)/r
+  const usable=Math.min(w-8,(h-Math.min(37,Math.max(22,h*.38)))*3.15)
+  if(usable>best){best=usable;columns=c;rows=r}
+ }
+ const sheet=$('sheet'),pitch=Math.floor((height-2)*10/rows)/10
+ sheet.style.setProperty('--across',columns)
+ sheet.style.setProperty('--rh',pitch+'px')
+ sheet.style.setProperty('--cap-size',Math.min(14,Math.max(9,Math.floor(pitch*.162)),Math.max(9,Math.floor(width/columns*.103)))+'px')
+ sheet.classList.toggle('tight',pitch<57)
+ sheet.classList.toggle('tiny',pitch<43)
+ sheet.dataset.columns=columns
+ sheet.dataset.rows=rows
+}
+if(window.ResizeObserver)new ResizeObserver(()=>{
+ if(overview()&&song){gridSize();locate(true)}
+}).observe(scrollBox)
+function smallCaption(i){
+ const tokens=lay[i]
+ return '<div class="snip">'+tokens.map(([at,word,end],j)=>{
+  const space=j&&/[a-zA-Z0-9]$/.test(tokens[j-1][1])&&/^[a-zA-Z0-9]/.test(word)
+  return (space?' ':'')+'<span data-at="'+at+'" data-end="'+end+'">'+esc(word)+'</span>'
+ }).join('')+'</div>'
+}
+function shortMeasure(i,tag=''){
+ const ch=song.bars[i][1].map(sounding)
+ const name=pretty(ch.join(' · '))
+ const number=String(i+1).padStart(2,'0')
+ return '<div class="miniHeading"><span>'+tag+number+'</span><b>'+name+'</b></div>'+
+ '<div class="notation" style="--ratio:'+464/(activePlate?.size[i]||150)+'">'+pianoBar(i)+'</div>'+smallCaption(i)
+}
+function pianoOverview(){
+ markers=song.bars
+ const notice=activePlate?'':'<button id="retrySheet">正在载入 '+keyName()+' 调钢琴谱…</button>'
+ return notice+markers.map(([t,ch],i)=>'<button class="bar" data-i="'+i+'" aria-label="第 '+(i+1)+' 小节 '+ch.map(sounding).join(' ')+'">'+shortMeasure(i)+'</button>').join('')
+}
+function displayPair(i){
+ if(!overview())return
+ const pair=$('readingPair')
+ const caption=items[i].querySelector('.snip')
+ caption.current=null;caption.scrollLeft=0
+ const next=i+1
+ pair.innerHTML='<div class="closeBar active">'+shortMeasure(i,'当前 · ')+'</div>'+
+  (next<song.bars.length?'<div class="closeBar">'+shortMeasure(next,'下一节 · ')+'</div>':'')
+}
+function trackPiano(t,x){
+ if(!overview())return
+ const bar=$('readingPair').firstElementChild
+ if(!bar)return
+ bar.querySelector('.cursor').style.left=x
+ for(const row of [items[active],bar]){
+  const caption=row.querySelector('.snip')
+  let token
+  for(const node of caption.children){
+   const hit=+node.dataset.at<=t&&t<+node.dataset.end
+   if(hit)token=node
+   node.classList.toggle('word',hit)
+  }
+  if(token&&caption.current!==token){
+   caption.current=token
+   if(caption.scrollWidth>caption.clientWidth)caption.scrollLeft=token.offsetLeft-(caption.clientWidth-token.offsetWidth)/2
+  }
+ }
 }

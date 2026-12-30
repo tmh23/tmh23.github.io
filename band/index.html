@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; form-action 'none'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f7f5"><title>同频 · 乐队练习室</title><link rel="icon" href="logo.svg"><link rel="stylesheet" href="style.css?v=10"><link rel="preload" href="music.woff" as="font" type="font/woff" crossorigin></head>
+<html lang="zh-CN"><head><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884; base-uri 'none'; object-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; form-action 'none'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f7f5"><title>同频 · 乐队练习室</title><link rel="icon" href="logo.svg"><link rel="stylesheet" href="style.css?v=11"><link rel="preload" href="music.woff" as="font" type="font/woff" crossorigin></head>
 <body class="locked"><div id="gate"><div><img width="54" height="54" src="logo.svg" alt=""><h1>同频 · 乐队练习室</h1><p id="notice" role="status">请使用乐队成员发来的完整邀请链接进入。</p><button id="retry" hidden>重新打开</button></div></div>
 <aside><div class="brand"><img src="logo.svg" alt="">同频<span>乐队练习室</span></div>
 <button class="jamButton"><i data-i="radio"></i><span>合奏</span></button><div class="asideHead">练习曲目 <small id="songCount"></small></div><nav id="list"></nav>
@@ -8,8 +8,8 @@
 <header><div class="brand"><img src="logo.svg" alt="">同频<span>乐队练习室</span></div><button class="jamButton"><i data-i="radio"></i><span>合奏</span></button><button id="choose"><i data-i="list-music"></i>曲目</button></header>
 <section id="current"><div id="meta"></div><div id="roles"></div></section>
 <section id="paper">
-<div id="toolbar"><h2 id="heading"></h2><button id="section" aria-label="选择段落"></button><div class="spacer"></div><button id="capo" hidden></button><a id="xml" hidden download title="下载 MusicXML 钢琴谱">XML</a><button id="import" hidden><i data-i="file-music"></i>歌词</button><button id="follow" aria-pressed="true">跟谱<span></span></button><button id="help" aria-label="练习说明"><i data-i="circle-help"></i></button></div>
-<div id="scroll"><div id="sheet"></div></div>
+<div id="toolbar"><h2 id="heading"></h2><button hidden id="pianoView" type="button">放大</button><button id="section" aria-label="选择段落"></button><div class="spacer"></div><button id="capo" hidden></button><a id="xml" hidden download title="下载 MusicXML 钢琴谱">XML</a><button id="import" hidden><i data-i="file-music"></i>歌词</button><button id="follow" aria-pressed="true">跟谱<span></span></button><button id="help" aria-label="练习说明"><i data-i="circle-help"></i></button></div>
+<div id="readingPair" hidden aria-hidden="true"></div><div id="scroll"><div id="sheet"></div></div>
 </section>
 <footer><div id="progress"><time id="now">0:00</time><div id="rail"><svg viewBox="0 0 1040 80" preserveAspectRatio="none" id="wave"></svg><div id="needle"></div><div id="rangeAB"></div><input id="seek" type="range" min="0" max="1" step=".01" value="0" aria-label="播放进度"></div><time id="end"></time></div>
 <div id="actions"><button id="beatBox"><span id="beatText">已就位</span><span id="beatDots"></span></button><div class="modes"><button id="full">原曲</button><button id="minus"></button></div>
@@ -19,4 +19,4 @@
 <audio id="track" playsinline preload="metadata"></audio>
 <dialog id="panel"><div class="dialogHead"><h2></h2><button aria-label="关闭" id="close"><i data-i="x"></i></button></div><div id="inner"></div></dialog>
 <div id="toast" role="status"></div>
-<script src="qr.js"></script><script src="icons.js"></script><script src="score.js?v=10"></script><script src="align.js?v=10"></script><script src="app.js?v=10"></script></body></html>
+<script src="qr.js"></script><script src="icons.js"></script><script src="score.js?v=11"></script><script src="align.js?v=11"></script><script src="app.js?v=11"></script></body></html>

@@ -130,7 +130,9 @@ function conductor(t,i){
  if(role==='piano'){
   const x=(activePlate?.cursor||song.cursor)[i],v=Math.max(0,Math.min(15.999,(t-song.bars[i][0])/(endOf(i)-song.bars[i][0])*16))
   const k=Math.floor(v)
-  el.querySelector('.cursor').style.left=(x[k]+(x[k+1]-x[k])*(v-k))+'%'
+  const at=(x[k]+(x[k+1]-x[k])*(v-k))+'%'
+  el.querySelector('.cursor').style.left=at
+  if(overview())return trackPiano(t,at)
  }
  let part=Math.floor((t-song.bars[i][0])/(endOf(i)-song.bars[i][0])*beatsIn(i)*2)
  el.querySelectorAll('.grip').forEach((g,k,all)=>g.classList.toggle('ring',all.length===1||k===(part<beatsIn(i)?0:1)))
