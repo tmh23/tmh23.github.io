@@ -97,7 +97,7 @@ function strip(i){
 }
 function guitarMarkup(i,cs){
  const on=get('capo.'+song.id,true)
- const show=cs.map(c=>on?song.finger[c]:c)
+ const show=cs.map(c=>on?(shift?fingerFor(c):song.finger[c]):c)
  return '<div class="grips">'+show.map((name,j)=>'<div class="grip">'+chord(name)+(on?'<small>实音 '+pretty(cs[j])+'</small>':'')+'</div>').join('')+'</div>'
 }
 function pulseRow(i){
@@ -107,13 +107,15 @@ function pulseRow(i){
 }
 function instrumentSheet(){
  let h='',n=role==='piano'?Math.max(1,Math.min(3,Math.floor((scrollBox.clientWidth-24)/362))):cols()
+ if(role==='piano'&&!activePlate)h='<button id="retrySheet">正在载入 '+keyName()+' 调钢琴谱…</button>'
  markers=song.bars
  for(let i=0;i<markers.length;i+=n){
   let end=Math.min(i+n,markers.length)
   h+='<div class="lineHead"><strong>'+song.sections[section(markers[i][0])][1]+'</strong><small>'+time(markers[i][0])+'</small></div><div class="row">'
   for(let j=i;j<end;j++){
    let [t,ch,hits]=markers[j]
-   let body=role==='guitar'?guitarMarkup(j,ch):role==='piano'?'<img loading="lazy" width="464" height="'+song.size[j]+'" class="grand" '+(song.pages?'src="'+song.pages[j]+'"':'')+' alt="双手钢琴谱"><i class="cursor"></i>':drums(hits)
+   ch=ch.map(sounding)
+   let body=role==='guitar'?guitarMarkup(j,ch):role==='piano'?pianoBar(j):drums(hits)
    let label=role==='piano'?'<div class="kind">'+pretty(ch.join('  ·  '))+'<span>'+(song.actual[j]?'钢琴转写':'合奏改编')+'</span></div>':''
    h+='<button aria-label="第 '+(j+1)+' 小节 '+ch.join(' ')+'" class="bar" data-i="'+j+'"><span class="no">'+String(j+1).padStart(2,'0')+(beatsIn(j)===2&&role!=='piano'?' · 2/4':'')+'</span>'+label+'<div class="notation">'+body+'</div>'+(role==='guitar'?pulseRow(j):'')+'<div class="beats">'+repeatN(beatsIn(j),()=>'<i></i>')+'</div>'+strip(j)+'</button>'
   }
@@ -125,7 +127,7 @@ function conductor(t,i){
  const el=items[i]
  if(!el)return
  if(role==='piano'){
-  const x=song.cursor[i],v=Math.max(0,Math.min(15.999,(t-song.bars[i][0])/(endOf(i)-song.bars[i][0])*16))
+  const x=(activePlate?.cursor||song.cursor)[i],v=Math.max(0,Math.min(15.999,(t-song.bars[i][0])/(endOf(i)-song.bars[i][0])*16))
   const k=Math.floor(v)
   el.querySelector('.cursor').style.left=(x[k]+(x[k+1]-x[k])*(v-k))+'%'
  }

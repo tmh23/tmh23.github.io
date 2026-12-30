@@ -1,0 +1,7 @@
+SoundTouchJS 2.1.1 · Steve Blades · https://github.com/cutterbl/SoundTouchJS
+Full source, including the LAN wrapper, is included in pitch-processor.js.
+Mozilla Public License Version 2.0
+
+This package is licensed under the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+Full license text: https://www.mozilla.org/en-US/MPL/2.0/

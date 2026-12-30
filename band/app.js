@@ -77,18 +77,6 @@ async function unpack(name){
 function objectURL(body,type){
  return URL.createObjectURL(new Blob([body],{type}))
 }
-async function pianoFor(s){
- if(s.pages||s.loading)return
- s.loading=true
- try{
-  const {xml,svg}=await unpack(s.id+'-sheet')
-  s.pages=svg.map(x=>objectURL(x,'image/svg+xml'))
-  s.download=objectURL(xml,'application/vnd.recordare.musicxml+xml')
-  if(s===song&&role==='piano'){ $('xml').href=s.download;$('xml').hidden=false;score() }
- }catch{
-  if(s===song&&role==='piano')toast('钢琴谱未载入，请检查网络后重新选择键盘')
- }finally{s.loading=false}
-}
 async function phone(){
  modal('邀请乐手','<div id="inviteQr"></div><p>扫码或复制完整链接即可加入。持有链接的人都能打开曲库，请只发给乐队成员。</p><button class="primary" id="copyLink">复制邀请链接</button>')
  $('copyLink').onclick=async()=>{
@@ -151,10 +139,11 @@ async function source(t=position(),auto=(!a.paused||resume)){
 
 $('phone').onclick=phone
 function selectSong(id){
- a.pause();song=songs.find(s=>s.id===id)||songs[0];put('song',song.id);loop=null;setLoop()
+ a.pause();song=songs.find(s=>s.id===id)||songs[0];shift=ensemble?(ensemble.plan.shift??0):savedShift(song);if(!ensemble&&pitchContext)syncPitch();put('song',song.id);loop=null;setLoop()
  resume=false
  $('songCount').textContent=songs.length;document.title=song.title+' · 同频';$('list').innerHTML=list()
- $('meta').innerHTML='<img src="'+song.id+'.jpg" alt=""><div><h1>'+song.title+'</h1><div class="meters"><b>'+song.artist+'</b><em></em>'+icon('metronome')+Math.round(song.bpm)+' BPM<em></em>4/4<em></em>'+pretty(song.key)+' 调</div></div>'
+ $('meta').innerHTML='<img src="'+song.id+'.jpg" alt=""><div><div class="titleRow"><h1>'+song.title+'</h1><button id="transpose">升降调</button></div><div class="meters"><b>'+song.artist+'</b><em></em>'+icon('metronome')+Math.round(song.bpm)+' BPM<em></em>4/4<em></em>'+'<span id="liveKey">'+keyName()+' 调</span></div></div>'
+ $('transpose').onclick=keyDialog;showKey()
  $('end').textContent=time(song.duration);$('seek').max=song.duration
  $('wave').innerHTML='<defs><linearGradient id="p"><stop id="p1" stop-color="#f35330"/><stop id="p2" stop-color="#c8c9c8"/></linearGradient></defs><path fill="url(#p)" d="'+song.wave.map((v,i)=>'M'+(4*i)+' '+(40-Math.max(5,v*.4))+'h2.6v'+Math.max(10,v*.8)+'h-2.6Z').join('')+'"/>'
  if(!ensemble)source(0);render()
@@ -174,14 +163,9 @@ function render(){
  $('roles').innerHTML=Object.entries(roles).map(([id,[name,,symbol]])=>'<button data-role="'+id+'" aria-pressed="'+(id===role)+'" class="'+(id===role?'active':'')+'">'+icon(symbol)+name+'</button>').join('')
  $('heading').textContent=roles[role][1];$('import').hidden=false
  $('capo').hidden=role!=='guitar'
- $('capo').textContent=get('capo.'+song.id,true)?'夹 '+song.capo+' 品':'原调'
+ $('capo').textContent=get('capo.'+song.id,true)?'夹 '+song.capo+' 品':'不夹'
  $('capo').onclick=toggleCapo
- $('xml').hidden=role!=='piano'||!song.pages
- if(role==='piano'){
-  $('xml').download=song.title+'-钢琴练习谱.musicxml'
-  if(song.pages)$('xml').href=song.download
-  else pianoFor(song)
- }
+
  $('sheet').className=role
  score();setFollow(true)
 }
@@ -195,6 +179,7 @@ $('roles').onclick=e=>{
 function section(t){return idx(song.sections,t)}
 function cols(){return scrollBox.clientWidth<610?2:scrollBox.clientWidth<775?3:4}
 function score(){
+ pianoSetup()
  let h='';markers=[];active=sect=tick=-1
  lines=currentWords()
  lay=align(lines)
@@ -212,7 +197,7 @@ function score(){
  }else{
   h=instrumentSheet()
  }
- $('sheet').innerHTML=h;items=[...$('sheet').querySelectorAll('button[data-i]')];update(true)
+ $('sheet').innerHTML=h;if($('retrySheet'))$('retrySheet').onclick=score;items=[...$('sheet').querySelectorAll('button[data-i]')];update(true)
 }
 $('sheet').onclick=e=>{
  if(e.target.closest('#addLyrics'))return edit()
@@ -247,7 +232,7 @@ function update(force=false){
  const meter=$('meta').querySelector('.meters')
  if(meter.dataset.bpm!==String(bpm)+sig){
   meter.dataset.bpm=String(bpm)+sig
-  meter.innerHTML='<b>'+song.artist+'</b><em></em>'+icon('metronome')+bpm+' BPM<em></em>'+sig+'<em></em>'+pretty(song.key)+' 调'
+  meter.innerHTML='<b>'+song.artist+'</b><em></em>'+icon('metronome')+bpm+' BPM<em></em>'+sig+'<em></em>'+'<span id="liveKey">'+keyName()+' 调</span>'
  }
  if(sect!==s){sect=s;$('section').innerHTML=song.sections[s][1]+icon('chevron-down')}
  let i=idx(markers,t+.025)
@@ -288,6 +273,9 @@ function step(d){
 }
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1)
 async function play(){
+ if(ensemble)return
+ if(pitchContext&&pitchContext.state!=='running')pitchContext.resume().catch(()=>{})
+ if(shift&&pitchValue!==shift&&!await syncPitch())return
  if(ensemble)return
  if(a.ended)seek(loop?.a||0)
  try{await a.play()}catch(e){if(e.name!=='AbortError')toast('请再点一次播放')}
@@ -340,12 +328,12 @@ $('import').onclick=edit
 $('help').onclick=()=>{
  let hints={
   drums:'鼓谱按八分音符简化。上方叉号为镲，中间为军鼓，下方为底鼓。整小节休止时可等待进鼓。',
-  guitar:'点「夹几品」或「原调」切换。变调夹模式上方是相对指法，下方是实际和弦。标准调弦，左至右六弦到一弦。× 不弹，○ 空弦。两和弦各占两拍。数字与 &amp; 表示八分拍位，深色为吉他起音估计。',
+  guitar:'点「夹几品」或「不夹」切换。升降调时夹位不变，指法随调改变。变调夹模式上方是相对指法，下方是实际和弦。标准调弦，左至右六弦到一弦。× 不弹，○ 空弦。两和弦各占两拍。数字与 &amp; 表示八分拍位，深色为吉他起音估计。',
   piano:'上谱表右手，下谱表左手，注意两行各自的谱号。钢琴转写来自钢琴分轨，合奏改编取自人声、吉他等声部与低音。音符和时值经过量化，可能有误。点 XML 可下载双手练习谱。',
   vocals:'播放时高亮当前歌词，带逐字时间的歌词会随拍标出唱到的位置。点「歌词」导入自己的 LRC 或逐行文本。点击句子可从该句练习。'
  }
  if(song.id==='jude')hints[role]+=' 本曲人声弱起，钢琴随后进入。两段桥段各有一小节 2/4。合唱按录音分轮，可用段落菜单直接跳转。'
- modal('练习说明','<strong>'+roles[role][1]+'</strong><p>'+hints[role]+'</p><strong>跟谱与循环</strong><p>谱下歌词按拍分组，长词旁标出起拍。逐句歌词按人声估算分拍，导入逐字时间可以更准。点谱面或段落跳转，左右键切换小节。手动滑动暂停跟谱，点「跟谱」恢复。点 A–B 设置起点，再点设置终点，第三次取消。</p><strong>伴奏</strong><p>「原曲」播放完整录音，「去'+roles[role][3]+'」播放减去当前声部的伴奏。分轨可能有串音，去钢琴仍可能听见合成器。节拍、谱面与进唱时间根据本地录音整理，部分段落有误差。</p>')
+ modal('练习说明','<strong>'+roles[role][1]+'</strong><p>'+hints[role]+'</p><strong>升降调</strong><p>点歌名旁的「升降调」，每次升降半音。钢琴谱、吉他和弦、原曲和伴奏随调变化。合奏中仅领奏可以改调，退出后恢复个人设置。</p><strong>跟谱与循环</strong><p>谱下歌词按拍分组，长词旁标出起拍。逐句歌词按人声估算分拍，导入逐字时间可以更准。点谱面或段落跳转，左右键切换小节。手动滑动暂停跟谱，点「跟谱」恢复。点 A–B 设置起点，再点设置终点，第三次取消。</p><strong>伴奏</strong><p>「原曲」播放完整录音，「去'+roles[role][3]+'」播放减去当前声部的伴奏。分轨可能有串音，去钢琴仍可能听见合成器。节拍、谱面与进唱时间根据本地录音整理，部分段落有误差。</p>')
 }
 let resizeTimer
 window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(song&&!panel.open)score()},150)})
@@ -454,7 +442,7 @@ function bandReceive(b,m){
  if(b.host&&b.host!==m.id)return
  if(m.kind==='end'&&b.host===m.id){leaveBand('领奏已结束合奏');return}
  const p=m.plan
- if(m.kind!=='state'||!p||!songs.some(s=>s.id===p.song)||!Number.isInteger(p.rev)||!Number.isFinite(p.at)||!Number.isFinite(p.from)||!(p.rate>=.5&&p.rate<=1.5)||typeof p.on!=='boolean')return
+ if(m.kind!=='state'||!p||!songs.some(s=>s.id===p.song)||!Number.isInteger(p.rev)||!Number.isFinite(p.at)||!Number.isFinite(p.from)||!(p.rate>=.5&&p.rate<=1.5)||typeof p.on!=='boolean'||(p.shift!==undefined&&!validShift(p.shift)))return
  if(m.to===b.id&&b.queries.has(m.echo)&&Number.isFinite(m.recv)&&Number.isFinite(m.sent)){
   b.queries.delete(m.echo)
   const rtt=now-m.echo-(m.sent-m.recv)
@@ -470,8 +458,11 @@ function bandReceive(b,m){
  b.last=now
  if(Array.isArray(m.players))b.roster=m.players.filter(k=>Object.hasOwn(roles,k)).slice(0,32)
  if(p.rev>b.plan.rev||b.lost){
+  // A key-only revision must not restart the count-in, playback clock or queued clicks.
+  const same=!b.lost&&b.plan.rev>=0&&['song','from','rate','on','count','at'].every(k=>b.plan[k]===p[k])
   b.lost=false
-  applyPlan(b,p)
+  if(same){b.plan=p;refreshKey(p.shift??0);renderLobby(b)}
+  else applyPlan(b,p)
  }
 }
 function bandGrid(){
@@ -521,7 +512,7 @@ function applyPlan(b,p){
  clearClicks(b)
  b.plan=p;rate=p.rate
  $('speed').textContent=(rate===1?'1.0':rate)+'×'
- if(song.id!==p.song){selectSong(p.song);b.grid=bandGrid()}
+ if(song.id!==p.song){selectSong(p.song);b.grid=bandGrid()}else refreshKey(p.shift??0)
  b.events=timeline(b,p);b.next=0;b.phase=-1;b.finished=false
  if(p.on&&panel.open&&$('bandRoster'))panel.close()
  setFollow(true);update(true);drawBand(b);scheduleClicks(b)
@@ -529,13 +520,16 @@ function applyPlan(b,p){
 function conduct(from,on,count=false,speed=rate,id=song.id){
  const b=ensemble
  if(!b?.lead)return
- const p={song:id,from,rate:speed,on,count,at:monotime(),rev:b.plan.rev+1}
+ const p={song:id,shift:id===song.id?shift:savedShift(songs.find(s=>s.id===id)),from,rate:speed,on,count,at:monotime(),rev:b.plan.rev+1}
  if(on){
   const x=b.grid.find(q=>q.t>=from-.002)
   const lead=b.local ? .32 : Math.min(2.8,Math.max(1.15,...Array.from(b.people.values(),row=>row.rtt*.7+.3)))
   p.at+=lead+(count&&x?(x.dt*4-(x.t-from))/speed:0)
  }
- applyPlan(b,p);publish(b)
+ applyPlan(b,p);broadcastPlan(b,p)
+}
+function broadcastPlan(b,p){
+ publish(b)
  for(const ms of [180,580])setTimeout(()=>{if(ensemble===b&&b.plan===p)publish(b)},ms)
 }
 function transportBand(){
@@ -618,8 +612,8 @@ function enterBand(lead){
  if(!Audio){$('inner').textContent='请使用支持 Web Audio 的浏览器。';return}
  const ctx=new Audio({latencyHint:'interactive'})
  ctx.resume().catch(()=>{})
- const b=ensemble={lead,ctx,id:uid(),local:typeof roomKey==='undefined',people:new Map(),roster:[role],samples:[],queries:new Set(),offset:0,last:0,online:0,grid:bandGrid(),pulse:monotime(),born:monotime(),plan:{rev:lead?1:-1,from:0,song:song.id,rate,on:false,at:0},events:[],phase:-1,clicks:new Set(),oldRate:rate}
- a.muted=true;a.pause();version++;a.onloadedmetadata=null
+ const b=ensemble={lead,ctx,id:uid(),local:typeof roomKey==='undefined',people:new Map(),roster:[role],samples:[],queries:new Set(),offset:0,last:0,online:0,grid:bandGrid(),pulse:monotime(),born:monotime(),plan:{shift,rev:lead?1:-1,from:0,song:song.id,rate,on:false,at:0},events:[],phase:-1,clicks:new Set(),oldRate:rate}
+ a.muted=true;a.pause();syncPitch();showKey();version++;a.onloadedmetadata=null
  if(typeof request!=='undefined'){request?.abort();resume=false;loadingAudio=false;failedAudio=false}
  a.removeAttribute('src');a.load();pending=null
  loop=null;setLoop();cancelAnimationFrame(raf)
@@ -649,18 +643,19 @@ function leaveBand(msg='已退出合奏'){
  for(const btn of document.querySelectorAll('.jamButton')){btn.classList.remove('joined');btn.querySelector('span').textContent='合奏'}
  if(panel.open)panel.close()
  rate=b.oldRate;$('speed').textContent=(rate===1?'1.0':rate)+'×'
- a.muted=false;source(t);changed();update(true);toast(msg)
+ refreshKey(savedShift(song));if(pitchContext)syncPitch();a.muted=false;source(t);changed();update(true);toast(msg)
 }
 function bandDialog(){
  if(!song)return
  const b=ensemble
  if(!b){
-  modal('乐队合奏','<div class="jamPiece"><img src="'+song.id+'.jpg" alt=""><div><strong>'+esc(song.title)+'</strong><small>'+roles[role][0]+' · '+liveBpm()+' BPM</small></div>'+icon('radio')+'</div><p>一人领奏，其他人加入。预备四拍后，各自的谱面同步滚动，只播放节拍器。</p><button class="primary" id="leadBand">'+icon('metronome')+'发起合奏</button><button class="sub" id="joinBand">'+icon('radio')+'加入合奏</button><div class="jamHint">'+(typeof roomKey==='undefined'?'请用同一台 Mac 的局域网链接。':'请使用同一邀请链接。合奏指令经公共中继加密传输。')+'请保持网页在前台。</div>')
+  modal('乐队合奏','<div class="jamPiece"><img src="'+song.id+'.jpg" alt=""><div><strong>'+esc(song.title)+'</strong><small>'+roles[role][0]+' · '+keyName()+' 调 · '+liveBpm()+' BPM</small></div>'+icon('radio')+'</div><p>一人领奏，其他人加入。预备四拍后，各自的谱面同步滚动，只播放节拍器。</p><button class="primary" id="leadBand">'+icon('metronome')+'发起合奏</button><button class="sub" id="joinBand">'+icon('radio')+'加入合奏</button><div class="jamHint">'+(typeof roomKey==='undefined'?'请用同一台 Mac 的局域网链接。':'请使用同一邀请链接。合奏指令经公共中继加密传输。')+'请保持网页在前台。</div>')
   $('leadBand').onclick=()=>enterBand(true)
   $('joinBand').onclick=()=>enterBand(false)
   return
  }
- modal(b.lead?'合奏 · 领奏台':'合奏 · 乐手','<div class="jamPiece"><img id="bandArt" alt=""><div><strong id="bandTitle"></strong><small id="bandInfo"></small></div>'+icon('radio')+'</div><div id="bandRoster"></div><p id="bandNote"></p><button class="primary" id="bandGo"></button><button class="sub" id="quitBand">'+(b.lead?'结束合奏':'退出合奏')+'</button>')
+ modal(b.lead?'合奏 · 领奏台':'合奏 · 乐手','<div class="jamPiece"><img id="bandArt" alt=""><div><strong id="bandTitle"></strong><small id="bandInfo"></small></div>'+icon('radio')+'</div><div id="bandRoster"></div>'+(b.lead?keyControls():'')+'<p id="bandNote"></p><button class="primary" id="bandGo"></button><button class="sub" id="quitBand">'+(b.lead?'结束合奏':'退出合奏')+'</button>')
+ if(b.lead)wireKey()
  $('bandGo').onclick=()=>{
   if(b.ctx.state!=='running')b.ctx.resume().catch(()=>{})
   if(b.error||!b.online&&monotime()-b.born>10){leaveBand();enterBand(b.lead);return}
@@ -674,14 +669,14 @@ function renderLobby(b){
  if(!$('bandRoster')||!panel.open||ensemble!==b)return
  const players=b.lead?team(b):b.roster,wait=!b.lead&&(!b.host||b.lost)
  const retry=b.error||(!b.online&&monotime()-b.born>10)
- let note=retry?'同步服务暂时不可用，请检查网络后重试。':b.conflict?'发现另一位领奏，建议加入对方的合奏。':!b.online?'正在连接合奏房间…':wait?'正在等领奏发起合奏。请确认大家打开的是同一份邀请链接。':b.lead?'其他乐手点「合奏」→「加入合奏」。你可以控制起拍、暂停、换歌和速度。':'领奏负责起拍和暂停。可以随时切换自己的乐器或关闭本机节拍器。'
+ let note=retry?'同步服务暂时不可用，请检查网络后重试。':b.conflict?'发现另一位领奏，建议加入对方的合奏。':!b.online?'正在连接合奏房间…':wait?'正在等领奏发起合奏。请确认大家打开的是同一份邀请链接。':b.lead?'其他乐手点「合奏」→「加入合奏」。你可以控制起拍、暂停、换歌、速度和升降调。':'跟随领奏的调性和进度。可以随时切换自己的乐器或关闭本机节拍器。'
  if(!b.local&&b.online&&wait&&monotime()-b.born>11)note+=' 如果领奏已在线，请检查设备时间或切换网络。'
  const key=[players.join(),song.id,b.lead,b.plan.rev,note,role].join('|')
  if($('bandRoster').dataset.key===key)return
  $('bandRoster').dataset.key=key
  $('bandTitle').textContent=wait?'等待领奏选曲':song.title
  $('bandArt').src=song.id+'.jpg'
- $('bandInfo').textContent=roles[role][0]+' · '+players.length+' 人'+(wait?'':' · '+(b.plan.on?'合奏中':'已就位'))
+ $('bandInfo').textContent=roles[role][0]+' · '+players.length+' 人'+(wait?'':' · '+keyName()+' 调 · '+(b.plan.on?'合奏中':'已就位'))
  $('bandRoster').innerHTML=Object.entries(roles).map(([r,v])=>{
   const n=players.filter(x=>x===r).length
   return '<div class="'+(n?'present':'')+'">'+icon(v[2])+'<b>'+v[0]+'</b><small>'+(n?(n>1?n+' 人':r===role?'我':r===players[0]?'领奏':'就位'):'等待')+'</small></div>'
@@ -705,3 +700,176 @@ document.addEventListener('visibilitychange',()=>{
  keepScreen(b);b.samples=[];b.ctx.resume().catch(()=>{});announce(b);update(true)
 })
 window.addEventListener('pagehide',()=>{if(ensemble)leaveBand()})
+
+// Keep the media element as the transport clock. The pitch processor changes no durations.
+let pitchContext, pitchSource, pitchReady, pitchEffect, pitchValue=0, audioRun=0
+function setPitchRoute(n){
+ if(!pitchSource||pitchValue===n)return
+ pitchSource.disconnect()
+ if(!n){
+  if(pitchEffect){pitchEffect.disconnect();pitchEffect.onaudioprocess=null;pitchEffect.port?.close();pitchEffect=null}
+  pitchSource.connect(pitchContext.destination)
+ }else{
+  if(!pitchEffect){
+   if(pitchContext.audioWorklet){
+    pitchEffect=new AudioWorkletNode(pitchContext,'soundtouch-processor',{outputChannelCount:[2]})
+   }else{
+    // Plain HTTP on a rehearsal LAN doesn't expose AudioWorklet.
+    const processor=window.createLocalPitch(pitchContext.sampleRate)
+    const params={pitch:[1],playbackRate:[1],pitchSemitones:[n]}
+    pitchEffect=pitchContext.createScriptProcessor(2048,2,2)
+    pitchEffect.onaudioprocess=({inputBuffer,outputBuffer})=>{
+     params.pitchSemitones[0]=pitchValue
+     for(let i=0;i<inputBuffer.length;i+=128){
+      const stereo=buffer=>[0,1].map(c=>buffer.getChannelData(c).subarray(i,i+128))
+      processor.process([stereo(inputBuffer)],[stereo(outputBuffer)],params)
+     }
+    }
+   }
+   pitchEffect.connect(pitchContext.destination)
+  }
+  pitchEffect.parameters?.get('pitchSemitones').setValueAtTime(n,pitchContext.currentTime)
+  pitchSource.connect(pitchEffect)
+ }
+ pitchValue=n
+}
+async function syncPitch(){
+ const run=++audioRun,n=ensemble?0:shift
+ try{
+  if(!n){setPitchRoute(0);return true}
+  if(!pitchContext)pitchContext=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'})
+  if(pitchContext.state!=='running')pitchContext.resume().catch(()=>{})
+  const file='pitch-processor.js?v=9'
+  if(!pitchReady)pitchReady=pitchContext.audioWorklet?pitchContext.audioWorklet.addModule(file):import('./'+file)
+  await pitchReady
+  if(run!==audioRun)return false
+  if(!pitchSource)pitchSource=pitchContext.createMediaElementSource(a)
+  setPitchRoute(n)
+  return true
+ }catch{
+  if(run!==audioRun)return false
+  pitchReady=null
+  a.pause()
+  if(pitchSource){pitchSource.disconnect();pitchSource.connect(pitchContext.destination)}
+  pitchValue=0
+  toast('音频变调未能启动，请重试或恢复原调')
+  return false
+ }
+}
+
+let shift=0
+const savedShift=s=>{const n=get('shift.'+s.id,0);return validShift(n)?n:0}
+const shiftLabel=n=>n>0?'+'+n:n<0?'−'+(-n):'原调'
+const sounding=ch=>shift?transposeChord(ch,shift,keyAt(song,shift)):ch
+const fingerFor=ch=>shift?transposeChord(ch,-song.capo,keyAt(song,shift-song.capo)):ch
+const keyName=()=>pretty(keyAt(song,shift))
+const lockedKey=()=>!!ensemble&&!ensemble.lead
+function showKey(){
+ const btn=$('transpose')
+ btn.disabled=lockedKey()
+ btn.classList.toggle('raised',!!shift)
+ btn.textContent=lockedKey()?keyName()+' 调 · 跟随':shift?'升降调 '+shiftLabel(shift):'升降调'
+ btn.setAttribute('aria-label',(lockedKey()?'跟随领奏':'升降调')+'，当前 '+keyName()+' 调，'+shiftLabel(shift))
+ const label=$('liveKey')
+ if(label)label.textContent=keyName()+' 调'
+ if($('keyPad')){
+  $('keyNow').textContent=keyName()+' 调'
+  $('keyOrigin').textContent='原调 '+pretty(song.key)+'  ·  '+(shift?shiftLabel(shift)+' 半音':'未变调')
+  $('keyDown').disabled=lockedKey()||shift<=-6
+  $('keyUp').disabled=lockedKey()||shift>=6
+  $('keyReset').disabled=lockedKey()||!shift
+ }
+}
+function keyControls(){
+ return '<div id="keyPad"><button id="keyDown" aria-label="降半音">−</button><div aria-live="polite"><b id="keyNow"></b><small id="keyOrigin"></small></div><button id="keyUp" aria-label="升半音">+</button></div><button id="keyReset">恢复原调</button>'
+}
+function wireKey(){
+ if(!$('keyPad'))return
+ $('keyDown').onclick=()=>setShift(shift-1)
+ $('keyUp').onclick=()=>setShift(shift+1)
+ $('keyReset').onclick=()=>setShift(0)
+ showKey()
+}
+function keyDialog(){
+ if(!song||lockedKey())return
+ modal('升降调',keyControls()+'<p class="keyHint">'+(ensemble?'全队同步变调。合奏只播放节拍器。':'谱面和伴奏同步变调，速度不变。<br>每首歌单独记忆。')+'</p><button class="primary" id="keyDone">完成</button>')
+ wireKey()
+ $('keyDone').onclick=()=>panel.close()
+}
+function refreshKey(n){
+ const changed=shift!==n
+ shift=n
+ showKey()
+ if(!changed)return
+ if(role==='guitar'||role==='piano'){
+  const y=scrollBox.scrollTop
+  score()
+  if(!follow)scrollBox.scrollTop=y
+ }
+}
+function setShift(n){
+ if(!validShift(n)||n===shift||lockedKey())return
+ if(ensemble){
+  const b=ensemble
+  b.plan={...b.plan,shift:n,rev:b.plan.rev+1}
+  broadcastPlan(b,b.plan)
+  refreshKey(n);renderLobby(b)
+ }else{
+  put('shift.'+song.id,n)
+  refreshKey(n);syncPitch()
+ }
+}
+// A bounded cache keeps the XML, noteheads, heights and beat cursor in the same key.
+const plates=new Map()
+let activePlate=null, loadingPlate=null
+// Compressed engravings retain scoped Verovio stroke rules but omit the root ID.
+function restoreStaff(svg){
+ const id=svg.match(/<style[^>]*>\s*#([a-zA-Z0-9_-]+)\s/)?.[1]
+ return id&&!/^<svg [^>]* id=/.test(svg)?svg.replace('<svg ','<svg id="'+id+'" '):svg
+}
+function pianoSetup(){
+ const link=$('xml'),s=song,n=shift
+ link.hidden=true;link.removeAttribute('href')
+ activePlate=null
+ if(role!=='piano'){loadingPlate=null;return}
+ link.download=s.title+'-钢琴练习谱'+(n?'-'+keyAt(s,n)+'调':'')+'.musicxml'
+ if(!n&&typeof roomKey==='undefined'){
+  loadingPlate=null
+  link.href='piano/'+s.id+'.musicxml';link.hidden=false
+  activePlate={size:s.size,cursor:s.cursor};return
+ }
+ const name=s.id+(n?'-key'+n:'-sheet')
+ if(plates.has(name)){
+  loadingPlate=null
+  const v=plates.get(name)
+  plates.delete(name);plates.set(name,v)
+  activePlate=v;link.href=v.download;link.hidden=false;return
+ }
+ if(loadingPlate===name)return
+ loadingPlate=name
+ const load=typeof roomKey==='undefined'?
+  fetch('piano/'+name+'.json').then(r=>{if(!r.ok)throw Error('score');return r.json()}):unpack(name)
+ load.then(data=>{
+  if(loadingPlate!==name||song!==s||shift!==n||role!=='piano')return
+  if(data.svg.length!==s.bars.length||n&&(data.n!==n||data.key!==keyAt(s,n)))throw Error('key')
+  const blob=(bytes,type)=>URL.createObjectURL(new Blob([bytes],{type}))
+  const v={pages:data.svg.map(x=>blob(restoreStaff(x),'image/svg+xml')),download:blob(data.xml,'application/vnd.recordare.musicxml+xml'),size:data.size||s.size,cursor:data.cursor||s.cursor}
+  plates.set(name,v)
+  if(plates.size>4){
+   const [id,old]=plates.entries().next().value
+   plates.delete(id)
+   for(const url of [...old.pages,old.download])URL.revokeObjectURL(url)
+  }
+  score()
+ }).catch(()=>{
+  if(loadingPlate===name&&song===s&&shift===n&&role==='piano'){
+   const retry=$('retrySheet')
+   if(retry)retry.textContent='钢琴谱未载入，点此重试'
+  }
+ }).finally(()=>{if(loadingPlate===name)loadingPlate=null})
+}
+function pianoBar(j){
+ if(!activePlate)return '<span class="sheetPending">'+keyName()+' 调 · 排谱中</span><i class="cursor" hidden></i>'
+ const src=activePlate.pages?.[j]||'piano/'+song.id+'-'+(j+1)+'.svg'
+ return '<img loading="lazy" width="464" height="'+activePlate.size[j]+'" class="grand" src="'+src+'" alt="'+keyName()+' 调双手钢琴谱"><i class="cursor"></i>'
+}
