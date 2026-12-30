@@ -95,9 +95,9 @@ function strip(i){
   return prefix+'<span data-at="'+t+'" data-end="'+end+'">'+esc(txt)+'</span>'
  }).join('')+'</div>'
 }
-function guitarMarkup(i,cs){
- const on=get('capo.'+song.id,true)
- const show=cs.map(c=>on?(shift?fingerFor(c):song.finger[c]):c)
+function guitarMarkup(i,cs,plan){
+ const on=plan.auto
+ const show=cs.map((c,j)=>guitarVoicing(song,plan,song.bars[i][1][j],c))
  return '<div class="grips">'+show.map((name,j)=>'<div class="grip">'+chord(name)+(on?'<small>实音 '+pretty(cs[j])+'</small>':'')+'</div>').join('')+'</div>'
 }
 function pulseRow(i){
@@ -106,6 +106,7 @@ function pulseRow(i){
  return '<div class="attack">'+a.map((v,k)=>'<b data-hit="'+v+'">'+(k%2?'&amp;':1+k/2)+'</b>').join('')+'</div>'
 }
 function instrumentSheet(){
+ const plan=role==='guitar'?currentCapo():null
  let h='',n=role==='piano'?Math.max(1,Math.min(3,Math.floor((scrollBox.clientWidth-24)/362))):cols()
  if(role==='piano'&&!activePlate)h='<button id="retrySheet">正在载入 '+keyName()+' 调钢琴谱…</button>'
  markers=song.bars
@@ -115,7 +116,7 @@ function instrumentSheet(){
   for(let j=i;j<end;j++){
    let [t,ch,hits]=markers[j]
    ch=ch.map(sounding)
-   let body=role==='guitar'?guitarMarkup(j,ch):role==='piano'?pianoBar(j):drums(hits)
+   let body=role==='guitar'?guitarMarkup(j,ch,plan):role==='piano'?pianoBar(j):drums(hits)
    let label=role==='piano'?'<div class="kind">'+pretty(ch.join('  ·  '))+'<span>'+(song.actual[j]?'钢琴转写':'合奏改编')+'</span></div>':''
    h+='<button aria-label="第 '+(j+1)+' 小节 '+ch.join(' ')+'" class="bar" data-i="'+j+'"><span class="no">'+String(j+1).padStart(2,'0')+(beatsIn(j)===2&&role!=='piano'?' · 2/4':'')+'</span>'+label+'<div class="notation">'+body+'</div>'+(role==='guitar'?pulseRow(j):'')+'<div class="beats">'+repeatN(beatsIn(j),()=>'<i></i>')+'</div>'+strip(j)+'</button>'
   }
@@ -139,6 +140,8 @@ function conductor(t,i){
 function toggleCapo(){
  const k='capo.'+song.id
  put(k,!get(k,true));render()
+ const {auto,fret}=currentCapo()
+ toast(auto?(fret?'已恢复自动夹位 · 夹第 '+fret+' 品':'已恢复自动夹位 · 当前无需夹'):'已切换到不夹模式，按实音和弦弹奏')
 }
 function edit(){
  const saved=currentWords()||[]

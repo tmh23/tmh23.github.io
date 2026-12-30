@@ -162,8 +162,7 @@ function render(){
  $('toast').style.display='none'
  $('roles').innerHTML=Object.entries(roles).map(([id,[name,,symbol]])=>'<button data-role="'+id+'" aria-pressed="'+(id===role)+'" class="'+(id===role?'active':'')+'">'+icon(symbol)+name+'</button>').join('')
  $('heading').textContent=roles[role][1];$('import').hidden=false
- $('capo').hidden=role!=='guitar'
- $('capo').textContent=get('capo.'+song.id,true)?'夹 '+song.capo+' 品':'不夹'
+ showCapo()
  $('capo').onclick=toggleCapo
 
  $('sheet').className=role
@@ -328,7 +327,7 @@ $('import').onclick=edit
 $('help').onclick=()=>{
  let hints={
   drums:'鼓谱按八分音符简化。上方叉号为镲，中间为军鼓，下方为底鼓。整小节休止时可等待进鼓。',
-  guitar:'点「夹几品」或「不夹」切换。升降调时夹位不变，指法随调改变。变调夹模式上方是相对指法，下方是实际和弦。标准调弦，左至右六弦到一弦。× 不弹，○ 空弦。两和弦各占两拍。数字与 &amp; 表示八分拍位，深色为吉他起音估计。',
+  guitar:'默认按原指法弹，每升降一个半音移动一品。降到零品请取下变调夹，继续降调时按新指法弹。点夹位按钮可切换到「不夹」，再点一次恢复自动夹位。变调夹模式上方是相对指法，下方是实际和弦。标准调弦，左至右六弦到一弦。× 不弹，○ 空弦。两和弦各占两拍。数字与 &amp; 表示八分拍位，深色为吉他起音估计。',
   piano:'上谱表右手，下谱表左手，注意两行各自的谱号。钢琴转写来自钢琴分轨，合奏改编取自人声、吉他等声部与低音。音符和时值经过量化，可能有误。点 XML 可下载双手练习谱。',
   vocals:'播放时高亮当前歌词，带逐字时间的歌词会随拍标出唱到的位置。点「歌词」导入自己的 LRC 或逐行文本。点击句子可从该句练习。'
  }
@@ -761,10 +760,25 @@ let shift=0
 const savedShift=s=>{const n=get('shift.'+s.id,0);return validShift(n)?n:0}
 const shiftLabel=n=>n>0?'+'+n:n<0?'−'+(-n):'原调'
 const sounding=ch=>shift?transposeChord(ch,shift,keyAt(song,shift)):ch
-const fingerFor=ch=>shift?transposeChord(ch,-song.capo,keyAt(song,shift-song.capo)):ch
+const currentCapo=()=>capoPlan(song,shift,get('capo.'+song.id,true))
+function showCapo(){
+ const button=$('capo')
+ const {auto,fret,keep}=currentCapo()
+ button.hidden=role!=='guitar'
+ button.textContent=!auto?'不夹':fret?'夹 '+fret+' 品':'免夹'
+ button.setAttribute('aria-pressed',String(auto))
+ button.setAttribute('aria-label',auto?'自动夹位，'+button.textContent+'，点按改为不夹':'不夹，点按恢复自动夹位')
+ const hint=$('capoHint')
+ if(hint){
+  hint.hidden=role!=='guitar'&&!ensemble
+  const plan=role==='guitar'?{auto,fret,keep}:capoPlan(song,shift,true)
+  hint.textContent=!plan.auto?'吉他不夹 · 按实音和弦弹奏':plan.fret?'吉他夹第 '+plan.fret+' 品 · 保持原指法':plan.keep?'吉他取下变调夹 · 保持原指法':'吉他取下变调夹 · 按新指法弹奏'
+ }
+}
 const keyName=()=>pretty(keyAt(song,shift))
 const lockedKey=()=>!!ensemble&&!ensemble.lead
 function showKey(){
+ showCapo()
  const btn=$('transpose')
  btn.disabled=lockedKey()
  btn.classList.toggle('raised',!!shift)
@@ -781,7 +795,7 @@ function showKey(){
  }
 }
 function keyControls(){
- return '<div id="keyPad"><button id="keyDown" aria-label="降半音">−</button><div aria-live="polite"><b id="keyNow"></b><small id="keyOrigin"></small></div><button id="keyUp" aria-label="升半音">+</button></div><button id="keyReset">恢复原调</button>'
+ return '<div id="keyPad"><button id="keyDown" aria-label="降半音">−</button><div aria-live="polite"><b id="keyNow"></b><small id="keyOrigin"></small></div><button id="keyUp" aria-label="升半音">+</button></div><div id="capoHint" aria-live="polite"></div><button id="keyReset">恢复原调</button>'
 }
 function wireKey(){
  if(!$('keyPad'))return

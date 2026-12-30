@@ -6,6 +6,14 @@ const mod12=n=>(n%12+12)%12
 const pc=name=>mod12('C D EF G A B'.indexOf(name[0])+(name[1]==='#'?1:name[1]==='b'?-1:0))
 const keyAt=(s,n)=>flats[mod12(pc(s.key)+n)]
 const validShift=n=>Number.isInteger(n)&&n>=-6&&n<=6
+// A capo raises the open strings one semitone per fret. Never wrap below the nut.
+function capoPlan(s,steps,auto){
+ const target=s.capo+steps
+ return {auto,fret:auto?Math.max(0,target):0,keep:auto&&target>=0}
+}
+function guitarVoicing(s,plan,original,concert){
+ return plan.keep?s.finger[original]:concert
+}
 function transposeChord(name,steps,key){
  const names=fifths[pc(key)]>0?sharps:flats
  return name.replace(/(^|\/)([A-G][#b]?)/g,(_,slash,root)=>slash+names[mod12(pc(root)+steps)])
